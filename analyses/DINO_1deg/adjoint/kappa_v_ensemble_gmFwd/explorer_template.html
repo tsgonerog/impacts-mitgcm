@@ -579,8 +579,8 @@
     const zmax = G.depth[G.depth.length - 1];
     const pos = (k) => (k >= G.depth.length ? 100 : (G.depth[k] / zmax) * 100);
     const band = $("costband");
-    band.hidden = !three;
-    if (three) {
+    band.hidden = !three || !!sec().full_column;   // a full-column cost integrates every level: nothing to mark
+    if (three && !sec().full_column) {
       band.style.top = "0%";
       band.style.height = pos(sec().kcost - 1).toFixed(2) + "%";
     }
