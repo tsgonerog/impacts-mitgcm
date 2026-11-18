@@ -43,6 +43,16 @@ and the same page with a cost-section control that keeps the field, the level an
 changes, so the four sections compare at one slice. `--merge --repo-copy` also copies the result into this
 directory's explorer/ (ignored by git), which is what gets published.
 
+EIGHT ROWS ON ONE PAGE (2026-11-18). The heat-transport generation (campaign.HEAT_SECTIONS: the cost over the full
+column, 5-year adjoints from the year-330 states) builds each row's explorer with `--stride 24 --member-stride 24`,
+120-day frames instead of 60, so that the merged page of eight rows (224 payloads, 197 MB) stays under the 256 MB a
+published page can hold; `--merge` under one of those campaigns writes analysis/cost_sections_heat/explorer/. The
+manifest's grid and sections carry `quantity`, `full_column` and `film_split_m` (make_films.KCOST's interface, 848 m,
+where the level rule splits a full-column cost), and the page words its title, lede, section readouts and level notes
+from them; the dataset notes take the window's start from campaign.NITER0. Published at
+https://claude.ai/artifact/Vwvko5CUF2wA7eLews2r6H; the second generation's page (four sections, 60-day frames) stays
+at https://claude.ai/artifact/W5fPa2DiJ4vPsan6QV78fx.
+
 TIME RUNS BACKWARDS (2026-09-16). A dump ADJxxx.<N> is the adjoint at forward iteration N, so the backward
 sweep writes the largest N first. Frame 0 is therefore the end of the window (lead 0.08 yr) and Play walks
 back to lead 5 yr, as the deck's films do; until the fix of that day the frames ran the other way, forward
@@ -142,13 +152,21 @@ def grid_manifest():
             'depth': [round(float(-v), 1) for v in g['RC']],
             'jsec': int(c.JSEC), 'kcost': int(c.KMAX),
             'cost_depth_m': round(float(-g['RF'][c.KMAX]), 1),      # the interface the cost integrates down to
-            'lat_sec': round(float(g['YC'][c.JSEC, 0]), 2)}
+            'lat_sec': round(float(g['YC'][c.JSEC, 0]), 2),
+            # the heat generation (2026-11-11): the cost is a heat transport over the full column, so the page says
+            # "full water column" instead of "upper N m" and names the quantity; the films' level rule still splits
+            # the column at the earlier generations' interface, which the page's level notes name
+            'quantity': c.COST_SECTION[c.CAMPAIGN].get('quantity', 'volume'),
+            'full_column': bool(c.KMAX >= g['RC'].size),
+            'film_split_m': round(float(-g['RF'][f.KCOST]), 1)}    # make_films.KCOST: the cost's levels, or 24 (848 m) for the full column
 
 
 def write_page(out, man):
     """manifest.json, index.html (the template with the manifest inlined) and serve.sh."""
     (out / 'manifest.json').write_text(json.dumps(man, separators=(',', ':')))
     html = TEMPLATE.read_text().replace('/*MANIFEST*/null', json.dumps(man, separators=(',', ':')))
+    if c.UNITS == 'PW':   # the heat generation's page is told apart from the earlier ones by its name
+        html = html.replace('<title>DINO Sensitivity Explorer</title>', '<title>DINO Heat-Transport Sensitivity Explorer</title>', 1)
     (out / 'index.html').write_text(html)
     (out / 'serve.sh').write_text(
         '#!/usr/bin/env bash\n'
@@ -195,11 +213,18 @@ def merge(out=None, repo_copy=False):
         ref_job = next((int(r.split('run ')[-1]) for r in [m['datasets']['reference']['label']] if 'run ' in r), None)
         sections.append({'key': key, 'label': cs['sec_name'].replace(' N', '°N').replace(' S', '°S'), 'campaign': name,
                          'jsec': g['jsec'], 'kcost': g['kcost'], 'cost_depth_m': g['cost_depth_m'], 'lat_sec': g['lat_sec'],
+                         'quantity': g.get('quantity', 'volume'), 'full_column': g.get('full_column', False),
+                         'film_split_m': g.get('film_split_m', g['cost_depth_m']),
                          'ref_job': ref_job, 'built': m['built'],
-                         'note': {'sec43N': 'the overturning maximum; production since 2026-10-13',
-                                  'sec26N': 'the original section (every run up to job 31434)',
-                                  'sec60N': 'subpolar, the OSNAP latitudes (2026-10-20)',
-                                  'sec25S': 'north of the Deacon cell (2026-10-20)'}.get(key, '')})
+                         'note': '; '.join(s for s in (
+                             '%s, 5-year adjoints from the year-%d states' % (
+                                 'heat transport over the full column' if c.UNITS == 'PW'
+                                 else 'volume transport above %d m' % round(g['cost_depth_m']),
+                                 round(c.NITER0 / c.STEPS_PER_YEAR)),
+                             {'sec43N': 'the overturning maximum of the reference; production since 2026-10-13',
+                              'sec26N': 'the original section (every run up to job 31434)',
+                              'sec60N': 'subpolar, the OSNAP latitudes (2026-10-20)',
+                              'sec25S': 'north of the Deacon cell (2026-10-20)'}.get(key, '')) if s)})
         (out / 'data' / key).mkdir(exist_ok=True)
         for dsn, dsv in m['datasets'].items():
             d = json.loads(json.dumps(dsv))
@@ -224,7 +249,7 @@ def merge(out=None, repo_copy=False):
             datasets['%s@%s' % (dsn, key)] = d
         if man is None:
             grid = dict(g)
-            for k in ('jsec', 'kcost', 'cost_depth_m', 'lat_sec'):
+            for k in ('jsec', 'kcost', 'cost_depth_m', 'lat_sec', 'quantity', 'full_column', 'film_split_m'):
                 grid.pop(k, None)
             man = {'built': __import__('datetime').date.today().isoformat(), 'campaign': c.CROSS_DIR,
                    'grid': grid, 'cmap': m['cmap'], 'sections': [], 'datasets': {}}
@@ -313,9 +338,10 @@ def build(out=None, stride=12, member_stride=12):
 
     # ---- the reference adjoint: every ADJ* dump ------------------------------------------------
     d = c.run_dir(c.ADJ_JOB['REF'])
+    y0 = round(c.NITER0 / c.STEPS_PER_YEAR)   # the window's start: year 180 for the generations from the legs, 330 for the heat generation
     ref = {'label': 'reference adjoint, run %d' % c.ADJ_JOB['REF'],
-           'note': 'the live input_tap/data adjoint, 5 years from the year-180 state of the '
-                   'reference leg; %d frames %d days apart' % (len(its), 5 * stride),
+           'note': 'the reference adjoint, 5 years from the year-%d state of the reference leg; '
+                   '%d frames %d days apart' % (y0, len(its), 5 * stride),
            'leads': [round(float(v), 3) for v in c.lead_years(its)],
            'panels': 'single', 'vars': {}}
     fs = film_scales()
@@ -346,8 +372,8 @@ def build(out=None, stride=12, member_stride=12):
 
     # ---- the ensemble: two variables, all eight members ----------------------------------------
     ens = {'label': 'the \u03ba\u1d65 ensemble, runs %d\u2013%d' % (c.ADJ_JOB['M1'], c.ADJ_JOB['M7']),
-           'note': 'all eight members at once, each its own 5-year adjoint from its own 10-year '
-                   'leg; %d frames %d days apart' % (len(mits), 5 * member_stride),
+           'note': 'all eight members at once, each its own 5-year adjoint from its own leg\'s '
+                   'year-%d state; %d frames %d days apart' % (y0, len(mits), 5 * member_stride),
            'leads': [round(float(v), 3) for v in c.lead_years(mits)],
            'panels': 'members',
            'members': [{'run': r, 'factor': c.FACTOR[r], 'job': c.ADJ_JOB[r], 'label': c.LABEL[r]}

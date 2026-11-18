@@ -224,6 +224,8 @@ $PY make_films.py profiles                       # -> cache/level_rms_profiles.n
 $PY make_films.py reference members --deck $DECK  # 30 films, ~35 min; the deck's six copies land in $DECK
 $PY adjoint_waves.py                             # slices (~3 min), measure, plot
 $PY build_explorer.py                            # -> analysis/<campaign>/explorer/ (50 MB; after make_films, which writes the film scales it reads)
+CAMPAIGN_NAME=kappa_v_heat_sec43N $PY build_explorer.py --stride 24 --member-stride 24   # a heat row: 120-day frames (below)
+CAMPAIGN_NAME=kappa_v_heat_sec43N $PY build_explorer.py --merge --repo-copy                # the generation's rows on one page
 ```
 
 **Why the explorer and slide 25 used to disagree (fixed 2026-10-13).** The deck's eight-member films
@@ -250,3 +252,10 @@ The explorer needs a server even locally — a browser refuses to read the pixel
 drawn from a `file://` image — so `explorer/serve.sh` starts one on port 8765. It is also published
 at <https://claude.ai/artifact/W5fPa2DiJ4vPsan6QV78fx> (the second generation, merged over the four sections, since 2026-11-02), which is the link the
 slide deck carries; the first generation's merged explorer stays at <https://claude.ai/artifact/M14dASutpLo9EohDruuwwL> as the record.
+The heat-transport generation (2026-11-18) has a page of its own, <https://claude.ai/artifact/Vwvko5CUF2wA7eLews2r6H>: the eight rows of
+`campaign.HEAT_SECTIONS` merged, each built with `--stride 24 --member-stride 24` (120-day frames, so that the 224
+payloads, 197 MB, stay under the 256 MB a published page holds) and merged under `CAMPAIGN_NAME=kappa_v_heat_sec43N`;
+its title, lede, section readouts and level notes say that the cost is the heat transport over the full column (the
+manifest's `quantity`, `full_column` and `film_split_m`, the 848 m interface where `make_films.py` splits a full-column
+cost for the level rule), and its local copy is `analysis/cost_sections_heat/explorer/`. The progress deck of
+19 November links it; `slides/` keeps the second generation's.
