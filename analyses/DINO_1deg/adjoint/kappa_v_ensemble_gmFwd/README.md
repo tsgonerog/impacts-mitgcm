@@ -222,6 +222,7 @@ PY=~/tools_and_software/miniforge3/envs/py38/bin/python3
 DECK=~/Proj_ImPACTS/impacts-docs/references/dino_overturning_sensitivity/slides/figures
 $PY make_films.py profiles                       # -> cache/level_rms_profiles.npz + the level figure
 $PY make_films.py reference members --deck $DECK  # 30 films, ~35 min; the deck's six copies land in $DECK
+CAMPAIGN_NAME=kappa_v_heat_sec43N $PY make_films.py costs --deck $DECK   # the two costs at one row side by side (a heat campaign; 2026-11-18)
 $PY adjoint_waves.py                             # slices (~3 min), measure, plot
 $PY build_explorer.py                            # -> analysis/<campaign>/explorer/ (50 MB; after make_films, which writes the film scales it reads)
 CAMPAIGN_NAME=kappa_v_heat_sec43N $PY build_explorer.py --stride 24 --member-stride 24   # a heat row: 120-day frames (below)

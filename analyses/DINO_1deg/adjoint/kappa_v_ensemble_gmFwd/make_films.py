@@ -380,11 +380,77 @@ def members(stride=None, deck=None, **_):
     _index(rows)
 
 
-STEPS = {'profiles': profiles, 'reference': reference, 'members': members}
+# ---------------------------------------------------------------- the two costs at one row, side by side
+def costs(stride=None, deck=None, **_):
+    """The two costs at this row, side by side (2026-11-18): the reference adjoint of this campaign beside the
+    reference adjoint of campaign.CMP_CAMPAIGN, which for a heat-transport campaign is the volume-transport campaign
+    of the same row (the second generation, 848 m, from the year-180 state); the column sums of the temperature
+    sensitivity and of the kappa_v sensitivity (a running total), backwards in time. The two costs are in different
+    units (Sv against PW), so each panel keeps its own fixed scale over every frame, printed under it, and the film
+    compares patterns and their evolution, as the stills of the notes' Figure adjtheta_43N_volume_vs_heat do.
+    Written as film_costs.pdf/.gif into this campaign's animations/ (and the deck's figures/ with --deck)."""
+    old = c.CMP_CAMPAIGN
+    if c.UNITS != 'PW' or not old:
+        print('  costs: only for a heat-transport campaign with a volume-transport campaign at its row; nothing to do')
+        return
+    g = c.grid()
+    st = stride or DEFAULT_STRIDE
+    its = c.ITERS[::st][::-1]
+    old_ref = next(j for j, role, _t in c._job_map(old) if role.startswith('reference'))
+    old_n0 = c.COST_SECTION[old].get('niter0', 3162240)
+    old_depth = round(float(-g['RF'][c.COST_SECTION[old]['kmax']]))
+    runs = [('volume transport, %d m\nyear %d, run %d' % (old_depth, round(old_n0 / c.STEPS_PER_YEAR), old_ref),
+             c.run_dir(old_ref), old_n0, 'Sv'),
+            ('heat transport, full column\nyear %d, run %d' % (round(c.NITER0 / c.STEPS_PER_YEAR), c.ADJ_JOB['REF']),
+             c.run_dir(c.ADJ_JOB['REF']), c.NITER0, 'PW')]
+    cols, vmax = {}, {}
+    for var in MEMBER_VARS:
+        m = c.mask(var)
+        for n, (lab, d, n0, unit) in enumerate(runs):
+            fr = []
+            for it in its:
+                a = c.read_mds(c.dump_base(d, var, it - c.NITER0 + n0), np.float32).astype(np.float64)
+                fr.append(np.where(m.any(axis=0), np.where(m, a, 0.0).sum(axis=0), np.nan))
+            cols[var, n] = np.array(fr)
+            vmax[var, n] = c.robust_sym(cols[var, n], 99.5)
+    per = {'ADJtheta': '/K', 'ADJdiffkr': '/(m$^2$ s$^{-1}$)'}
+    film = Film('costs', [deck] if deck else [])
+    for i, it in enumerate(its):
+        L = float(c.lead_years(it))
+        fig, axs = plt.subplots(1, 4, figsize=(2.3 * 4 + 0.8, 4.9), squeeze=False, sharey=True)
+        fig.subplots_adjust(top=0.76, bottom=0.11, left=0.05, right=0.90, wspace=0.12)
+        for k, var in enumerate(MEMBER_VARS):
+            for n, (lab, d, n0, unit) in enumerate(runs):
+                ax = axs[0][2 * k + n]
+                pm = ax.pcolormesh(g['XC'], g['YC'], np.ma.masked_invalid(cols[var, n][i]) / vmax[var, n],
+                                   cmap=c.diverging_cmap(), vmin=-1, vmax=1, shading='auto', rasterized=True)
+                ax.plot(g['XC'][c.JSEC], g['YC'][c.JSEC], color=c.INK, lw=1.0)
+                ax.set_title(lab, fontsize=7.5, color=c.SERIES[n])
+                ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
+                ax.text(0.5, -0.03, '$\\pm$%.1e %s%s' % (vmax[var, n], unit, per[var]), transform=ax.transAxes,
+                        ha='center', va='top', fontsize=7.5, color=c.INK2)
+            x0 = axs[0][2 * k].get_position().x0; x1 = axs[0][2 * k + 1].get_position().x1
+            fig.text((x0 + x1) / 2, 0.865, 'sensitivity of $J$ to temperature' if var == 'ADJtheta'
+                     else 'sensitivity of $J$ to $\\kappa_v$ (a running total)', ha='center', va='bottom', fontsize=10, weight='bold')
+        fig.suptitle('the two costs at %s: their reference adjoints, column sums, each panel on its own scale (under it)\n'
+                     'lead %4.2f yr before the end of the cost window' % (c.SEC_LAT if hasattr(c, 'SEC_LAT') else c.COST_SECTION[c.CAMPAIGN]['sec_name'], L),
+                     fontsize=10.5, y=0.985)
+        cb = fig.colorbar(pm, ax=list(axs[0]), shrink=0.75, pad=0.015, ticks=[-1, 0, 1])
+        cb.set_label('fraction of the panel\'s scale', fontsize=8.5)
+        cb.ax.tick_params(labelsize=7.5)
+        film.add(fig)
+    film.close()
+    _index(['\t'.join(['film_costs', '%d, %d' % (old_ref, c.ADJ_JOB['REF']), 'ADJtheta, ADJdiffkr',
+                        'the two costs at this row: %s against this campaign, reference adjoints' % old, 'column sum, 4 panels',
+                        str(len(its)), str(5 * st), '%.2f-%.2f' % (float(c.lead_years(its[0])), float(c.lead_years(its[-1]))),
+                        'own scale per panel, 99.5th pct over all frames (printed under each panel)', 'Sv and PW per K; per m2/s'])])
+
+
+STEPS = {'profiles': profiles, 'reference': reference, 'members': members, 'costs': costs}
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('steps', nargs='+', help='profiles | reference | members | all')
+    ap.add_argument('steps', nargs='+', help='profiles | reference | members | costs | all')
     ap.add_argument('--stride', type=int, default=None, help='dumps between frames (a dump is 5 d)')
     ap.add_argument('--deck', default=None, help='also write the deck-embedded films here')
     ap.add_argument('--only', nargs='*', default=None, help='restrict `reference` to these variables')
