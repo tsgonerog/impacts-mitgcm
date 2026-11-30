@@ -49,6 +49,12 @@ if len(c.SECTION_ORDER) > len(COLORS):   # the heat generation's eight rows (202
     COLORS = [matplotlib.colors.to_hex(_cm.viridis(x)) for x in np.linspace(0.05, 0.92, len(c.SECTION_ORDER))]
 LEADS = [30.0 / 366, 1.0, 5.0]
 LEAD_LAB = {LEADS[0]: '30 d', 1.0: '1 yr', 5.0: '5 yr'}
+# Every sensitivity the adjoint dumps through the window, for the row-against-row correlation at one lead (the
+# advisor's request of 2026-11-19: the same three leads for every variable, where the figure had held the gradients
+# over the whole window for all but temperature). adjoint_products.py caches these dumps at CACHED_LEADS.
+LEAD_VARS = [('ADJtheta', 'temperature'), ('ADJsalt', 'salinity'), ('ADJdiffkr', 'κ_v'), ('ADJtaux', 'zonal stress'),
+             ('ADJtauy', 'meridional stress'), ('ADJqnet', 'heat flux'), ('ADJempmr', 'freshwater flux')]
+CACHED_LEADS = [30.0 / 366, 0.25, 1.0, 2.0, 5.0]
 
 
 # ---------------------------------------------------------------- the campaigns and their products
@@ -77,6 +83,37 @@ def ready(name):
 
 def sections():
     return [n for n in c.SECTION_ORDER if ready(n)]
+
+
+def ref_ready(name):
+    """True when the reference adjoint's fields are cached. A campaign whose own chain has not run yet (its members
+    still in the queue) gets cache/fields_REF.npz and adxx_REF.npz written here from the finished reference adjoint:
+    the arrays adjoint_products.fields caches, so the chain later rewrites the same files."""
+    cdir = A(name) / 'cache'
+    if (cdir / 'fields_REF.npz').exists() and (cdir / 'adxx_REF.npz').exists():
+        return True
+    job = jobs(name)[0].get('REF')
+    d = c.run_dir(job) if job else None
+    if d is None or not (d / 'adxx_theta.0000000000.data').exists():
+        return False
+    if 'Execution ended Normally' not in (d / 'STDOUT.0000').read_text(errors='replace')[-4000:]:
+        return False
+    import adjoint_products as ap
+    out = {}
+    for L in ap.LEADS:
+        it = c.nearest_iter(L)
+        for v in ap.F3 + ap.F2:
+            out['%s_L%.3f' % (v, L)] = ap.load32(d, v, it)
+    cdir.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(cdir / 'fields_REF.npz', **out)
+    np.savez_compressed(cdir / 'adxx_REF.npz', **{v: c.adxx(job, v) for v in c.ADXX_VARS
+                                                  if (d / ('%s.0000000000.data' % v)).exists()})
+    print('reference fields cached for', name, '(run %d)' % job)
+    return True
+
+
+def sections_ref():
+    return [n for n in c.SECTION_ORDER if ref_ready(n)]
 
 
 def load(name, rel):
@@ -173,20 +210,7 @@ def table(**_):
     df = pd.DataFrame(rows)
     # pattern correlations between the sections' reference adjoints
     names = sections()
-    corr = {}
-    if len(names) > 1:
-        for var in ('adxx_theta', 'adxx_diffkr', 'adxx_qnet', 'adxx_fu', 'adxx_empmr'):
-            m = c.mask(var)
-            w = c.weights(var)[m]
-            z = {n: load(n, 'cache/adxx_REF.npz')[var][m].astype(np.float64) for n in names}
-            corr[var] = {a: {b: c.pattern_corr(z[a], z[b], w) for b in names} for a in names}
-            corr[var + '_rms'] = {n: c.rms(z[n], w) for n in names}
-        m = c.mask('ADJtheta')
-        w = c.weights('ADJtheta')[m]
-        for L in LEADS:
-            z = {n: load(n, 'cache/fields_REF.npz')['ADJtheta_L%.3f' % L][m].astype(np.float64) for n in names}
-            corr['ADJtheta_L%.3f' % L] = {a: {b: c.pattern_corr(z[a], z[b], w) for b in names} for a in names}
-            corr['ADJtheta_L%.3f_rms' % L] = {n: c.rms(z[n], w) for n in names}
+    corr = pattern_corr_between(names)
     df.to_csv(STATS / 'sections_table.csv', index=False)
     (STATS / 'sections_summary.json').write_text(json.dumps(
         dict(sections=names, table=df.to_dict(orient='records'), pattern_corr_between_sections=corr,
@@ -199,6 +223,62 @@ def table(**_):
         if not k.endswith('_rms'):
             print(k, pd.DataFrame(v).round(3).to_string())
     print('wrote', STATS / 'sections_table.csv')
+
+
+def pattern_corr_between(names):
+    """Pattern correlations (area/volume weighted over wet cells) between the reference adjoints of the campaigns
+    `names`: the control gradients over the window, and every dumped sensitivity at the cached leads."""
+    corr = {}
+    if len(names) < 2:
+        return corr
+    for var in ('adxx_theta', 'adxx_diffkr', 'adxx_qnet', 'adxx_fu', 'adxx_empmr'):
+        m = c.mask(var)
+        w = c.weights(var)[m]
+        z = {n: load(n, 'cache/adxx_REF.npz')[var][m].astype(np.float64) for n in names}
+        corr[var] = {a: {b: c.pattern_corr(z[a], z[b], w) for b in names} for a in names}
+        corr[var + '_rms'] = {n: c.rms(z[n], w) for n in names}
+    cache = {n: load(n, 'cache/fields_REF.npz') for n in names}
+    for var, _ in LEAD_VARS:
+        m = c.mask(var)
+        w = c.weights(var)[m]
+        for L in CACHED_LEADS:
+            key = '%s_L%.3f' % (var, L)
+            if not all(key in cache[n].files for n in names):
+                continue
+            z = {n: cache[n][key][m].astype(np.float64) for n in names}
+            corr[key] = {a: {b: c.pattern_corr(z[a], z[b], w) for b in names} for a in names}
+            corr[key + '_rms'] = {n: c.rms(z[n], w) for n in names}
+    return corr
+
+
+def corr(**_):
+    """The correlations alone, over every campaign whose REFERENCE adjoint has finished (2026-11-30): the rows added
+    to a generation can be compared with the others while their members and checks are still running. Writes
+    stats/sections_corr_reference.json, which the two per-lead figures and the map grids prefer when it covers more
+    rows than the table's summary."""
+    ensure()
+    names = sections_ref()
+    co = pattern_corr_between(names)
+    fcs = {n: c.first_fc(c.run_dir(jobs(n)[0]['REF'])) for n in names}
+    (STATS / 'sections_corr_reference.json').write_text(json.dumps(
+        dict(sections=names, pattern_corr_between_sections=co, J_ref=fcs,
+             note='reference adjoints only; area/volume weighted over wet cells'), indent=1, default=float))
+    print('correlations between the reference adjoints of %d rows: %s' % (len(names), ', '.join(short(n) for n in names)))
+    for k in ('ADJtheta_L1.000', 'ADJtaux_L1.000', 'ADJdiffkr_L5.000'):
+        if k in co:
+            print(k)
+            print(pd.DataFrame(co[k]).rename(index=short, columns=short).round(2).to_string())
+    print('wrote', STATS / 'sections_corr_reference.json')
+
+
+def corr_source():
+    """The correlation record that covers the most rows: the reference-only one of the corr step, or the table's."""
+    s = json.loads((STATS / 'sections_summary.json').read_text()) if (STATS / 'sections_summary.json').exists() else None
+    p = STATS / 'sections_corr_reference.json'
+    r = json.loads(p.read_text()) if p.exists() else None
+    if r and (s is None or len(r['sections']) > len(s['sections'])):
+        return r
+    return s
 
 
 # ---------------------------------------------------------------- figures
@@ -374,6 +454,21 @@ def _maps_grid(names, panels, fname, title, units):
     save(fig, fname)
 
 
+def _maps_split(panels, fname, what, units):
+    """The map grid over every row whose reference adjoint is in; beyond eight rows also in two parts, the rows south
+    of 15 N and the rest, because thirteen rows of maps do not fit one page."""
+    names = sections_ref()
+    _maps_grid(names, panels, fname, '%s at the %d sections (each map on its own scale)' % (what, len(names)), units)
+    if len(names) > 8:
+        lat = c.grid()['lat']
+        south = [n for n in names if lat[c.COST_SECTION[n]['jsec']] < 15]
+        north = [n for n in names if n not in south]
+        for part, sub in (('south', south), ('north', north)):
+            if sub:
+                _maps_grid(sub, panels, '%s_%s' % (fname, part),
+                           '%s: the rows %s (each map on its own scale)' % (what, ', '.join(short(n) for n in sub)), units)
+
+
 @figure
 def sections_ADJtheta_maps():
     k = klev(LEVEL_M)
@@ -382,8 +477,7 @@ def sections_ADJtheta_maps():
                (lambda n, L=L: np.where(m[k], load(n, 'cache/fields_REF.npz')['ADJtheta_L%.3f' % L][k], np.nan)))
               for L in LEADS]
     panels.append(('lead 5 yr, column sum', lambda n: colsum(load(n, 'cache/fields_REF.npz')['ADJtheta_L5.000'], m)))
-    _maps_grid(sections(), panels, 'sections_ADJtheta_maps',
-               'Temperature sensitivity of the reference adjoint at the %d sections (each map on its own scale)' % len(c.SECTION_ORDER), 'dJ/K')
+    _maps_split(panels, 'sections_ADJtheta_maps', 'Temperature sensitivity of the reference adjoint', 'dJ/K')
 
 
 @figure
@@ -396,8 +490,7 @@ def sections_adxx_maps():
               ('dJ/dQnet (5-yr total)', lambda n: np.where(c.mask('adxx_qnet'), load(n, 'cache/adxx_REF.npz')['adxx_qnet'], np.nan)),
               ('dJ/dτ_x (5-yr total)', lambda n: np.where(c.mask('adxx_fu'), load(n, 'cache/adxx_REF.npz')['adxx_fu'], np.nan)),
               ('dJ/d(E−P−R) (5-yr total)', lambda n: np.where(c.mask('adxx_empmr'), load(n, 'cache/adxx_REF.npz')['adxx_empmr'], np.nan))]
-    _maps_grid(sections(), panels, 'sections_adxx_maps',
-               'Control gradients over the 5-yr window, reference adjoint, %d sections (each map on its own scale)' % len(c.SECTION_ORDER), 'per unit of the control')
+    _maps_split(panels, 'sections_adxx_maps', 'Control gradients over the 5-yr window, reference adjoint', 'per unit of the control')
 
 
 @figure
@@ -440,6 +533,124 @@ def sections_pattern_corr():
             ax.axis('off')
         fig.tight_layout()
         save(fig, 'sections_pattern_corr_slide')
+
+
+def _corr_matrix(s, key):
+    names = s['sections']
+    return np.array([[s['pattern_corr_between_sections'][key][a][b] for b in names] for a in names], dtype=float)
+
+
+def _draw_corr(ax, M, labs, title, ylabels, fs):
+    """One row-against-row matrix with the diagonal left blank: it is 1 by construction, and drawn it is the darkest
+    thing in the panel. The scale is symmetric about zero, so that an anticorrelated pair is not read as a weak one."""
+    n = len(labs)
+    D = np.where(np.eye(n, dtype=bool), np.nan, M)
+    cm = c.diverging_cmap()
+    cm.set_bad(c.GRID_C)
+    im = ax.imshow(D, cmap=cm, vmin=-1, vmax=1)
+    for i in range(n):
+        for j in range(n):
+            if i != j and np.isfinite(M[i, j]):
+                ax.text(j, i, ('%.2f' % M[i, j]).replace('0.', '.', 1) if n > 9 else '%.2f' % M[i, j], ha='center',
+                        va='center', fontsize=fs, color=c.SURFACE if abs(M[i, j]) > 0.6 else c.INK)
+    ax.set_xticks(range(n))
+    ax.set_xticklabels(labs, fontsize=fs, rotation=90 if n > 9 else 0)
+    ax.set_yticks(range(n))
+    ax.set_yticklabels(labs if ylabels else [], fontsize=fs)
+    ax.tick_params(length=0)
+    if title:
+        ax.set_title(title, fontsize=9)
+    ax.grid(False)
+    return im
+
+
+def _corr_grid(s, vars_, name, transpose=False):
+    names = s['sections']
+    labs = [short(n).replace(' ', '') for n in names]
+    n = len(names)
+    fs = 7.5 if n <= 9 else 5.6
+    cell = 2.6 if n <= 9 else 3.5
+    nr, nc = (len(LEADS), len(vars_)) if transpose else (len(vars_), len(LEADS))
+    fig, axs = plt.subplots(nr, nc, figsize=(cell * nc + 1.5, cell * nr + 0.8), squeeze=False, constrained_layout=True)
+    for iv, (var, vlab) in enumerate(vars_):
+        for il, L in enumerate(LEADS):
+            ax = axs[il, iv] if transpose else axs[iv, il]
+            key = '%s_L%.3f' % (var, L)
+            if key not in s['pattern_corr_between_sections']:
+                ax.axis('off')
+                continue
+            first_col = (iv == 0) if transpose else (il == 0)
+            im = _draw_corr(ax, _corr_matrix(s, key), labs, '%s, lead %s' % (vlab, LEAD_LAB[L]), first_col, fs)
+    cb = fig.colorbar(im, ax=axs, fraction=0.025 if transpose else 0.02, pad=0.015, shrink=0.6 if nr <= 3 else 0.25)
+    cb.set_label('pattern correlation', fontsize=8.5)
+    cb.ax.tick_params(labelsize=7.5)
+    fig.suptitle('Sensitivity to one row against the sensitivity to another, at the same lead:\npattern correlation between '
+                 'the reference adjoints (same state and executable, only the cost row differs; diagonal left blank)',
+                 fontsize=9.5)
+    fig.savefig(FIGS / (name + '.png'), bbox_inches='tight', dpi=200)   # the cell values are small type
+    plt.close(fig)
+    print('wrote', FIGS / (name + '.png'))
+
+
+@figure
+def sections_pattern_corr_leads():
+    """Every dumped sensitivity at the same three leads (rows: variables; columns: 30 d, 1 yr, 5 yr), and a cut of four
+    variables with the leads as rows for a 16:9 slide."""
+    s = corr_source()
+    have = [(v, l) for v, l in LEAD_VARS if '%s_L%.3f' % (v, LEADS[0]) in s['pattern_corr_between_sections']]
+    if not have:
+        print('sections_pattern_corr_leads: the summary holds no per-lead correlations; run the table step')
+        return
+    _corr_grid(s, have, 'sections_pattern_corr_leads')
+    cut = [(v, l) for v, l in have if v in ('ADJtheta', 'ADJdiffkr', 'ADJtaux', 'ADJqnet')]
+    _corr_grid(s, cut, 'sections_pattern_corr_leads_slide', transpose=True)
+
+
+@figure
+def sections_corr_vs_separation():
+    """The same correlations against the distance between the two rows, one panel per variable, one colour per lead:
+    how far apart two rows can be before the sensitivity to one stops looking like the sensitivity to the other. Pairs
+    on opposite sides of the equator are drawn hollow."""
+    s = corr_source()
+    names = s['sections']
+    have = [(v, l) for v, l in LEAD_VARS if '%s_L%.3f' % (v, LEADS[0]) in s['pattern_corr_between_sections']]
+    if not have or len(names) < 3:
+        return
+    geo = geometry().set_index('campaign').lat_centre
+    lat = np.array([geo[n] for n in names])
+    ia, ib = np.triu_indices(len(names), 1)
+    sep = np.abs(lat[ia] - lat[ib])
+    cross = lat[ia] * lat[ib] < 0
+    ncol = 4
+    nrow = int(np.ceil(len(have) / ncol))
+    fig, axs = plt.subplots(nrow, ncol, figsize=(3.0 * ncol + 0.4, 2.7 * nrow + 0.5), squeeze=False, sharex=True, sharey=True)
+    for ax, (var, vlab) in zip(axs.ravel(), have):
+        for L, col in zip(LEADS, c.SERIES):
+            M = _corr_matrix(s, '%s_L%.3f' % (var, L))[ia, ib]
+            ax.scatter(sep[~cross], M[~cross], s=13, color=col, alpha=0.85, lw=0, label='lead %s' % LEAD_LAB[L])
+            if cross.any():
+                ax.scatter(sep[cross], M[cross], s=13, facecolors='none', edgecolors=col, lw=0.8)
+            near = sep[~cross]                                  # the median over 10-degree bins, same-hemisphere pairs
+            edges = np.arange(0, max(near.max(), 10) + 10, 10)
+            xm = [np.median(near[(near >= a) & (near < b)]) for a, b in zip(edges[:-1], edges[1:]) if ((near >= a) & (near < b)).any()]
+            ym = [np.nanmedian(M[~cross][(near >= a) & (near < b)]) for a, b in zip(edges[:-1], edges[1:]) if ((near >= a) & (near < b)).any()]
+            ax.plot(xm, ym, color=col, lw=1.4)
+        ax.axhline(0, color=c.AXIS_C, lw=0.8)
+        ax.set_title(vlab, fontsize=9)
+        ax.set_ylim(-0.4, 1)
+        ax.tick_params(labelsize=8, labelbottom=True)
+    for ax in axs.ravel()[len(have):]:
+        ax.axis('off')
+    fig.supxlabel('distance between the two rows (degrees of latitude)', fontsize=8.5)
+    for ax in axs[:, 0]:
+        ax.set_ylabel('pattern correlation', fontsize=8)
+    axs[0, 0].legend(fontsize=7.5, frameon=False, loc='upper right')
+    fig.suptitle('How far apart two cost rows can be: the correlation between their reference adjoints against their separation\n'
+                 '(lines: median per 10 degrees, pairs in one hemisphere; hollow: pairs across the equator)', fontsize=9.5)
+    fig.tight_layout()
+    fig.savefig(FIGS / 'sections_corr_vs_separation.png', dpi=200)
+    plt.close(fig)
+    print('wrote', FIGS / 'sections_corr_vs_separation.png')
 
 
 @figure
@@ -611,11 +822,11 @@ def film(stride=12, deck=None, **_):
                                                         'fixed, 99.5th pct = %.3e' % vmax, 'dJ/K m']) + '\n')
 
 
-STEPS = {'table': table, 'figures': figures, 'film': film}
+STEPS = {'table': table, 'corr': corr, 'figures': figures, 'film': film}
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('steps', nargs='+', help="table | figures [names] | film | all")
+    ap.add_argument('steps', nargs='+', help="table | corr | figures [names] | film | all")
     ap.add_argument('--deck', default=None, help='copy the film into this directory (the deck\'s figures/)')
     ap.add_argument('--stride', type=int, default=12, help='dumps between film frames (a dump is 5 d)')
     a = ap.parse_args()

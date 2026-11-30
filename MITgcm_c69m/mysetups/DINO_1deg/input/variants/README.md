@@ -43,6 +43,7 @@ without KPP.
 | [`from70yrPk_sweep/`](from70yrPk_sweep/) | `viscAr` × `diffKr` × advection sweep restarted from the 70-year pickup |
 | [`kappa_v_ensemble/`](kappa_v_ensemble/) | The vertical-mixing perturbation ensemble of the surrogate proposal — forward legs |
 | [`variability_check/`](variability_check/) | How much of the overturning's variability the 30.5-day `dynDiag` averaging hides: one year with `VVEL` written monthly, daily and 6-hourly at once |
+| [`gm_bolus_diagnostics/`](gm_bolus_diagnostics/) | What the eddy parameterisation carries across a latitude: five years from the reference's year-330 state with the GM/Redi tensor and the meridional heat fluxes written monthly |
 
 ## Adding to this
 
