@@ -121,6 +121,22 @@ COST_SECTION = {   # jsec is 0-based here (the Fortran row is jsec + 1); kmax th
                                 legs_from='kappa_v_legs_extension', units='PW', old_campaign=None, niter0=5797440, quantity='heat'),
     'kappa_v_heat_sec60N': dict(jsec=174, kmax=36, sec_name='60 N', sec_amoc='amoc60', since='2026-11-11', prev_5yr_job=None,
                                 legs_from='kappa_v_legs_extension', units='PW', old_campaign='kappa_v_ensemble_gmFwd_sec60N_Sv848', niter0=5797440, quantity='heat'),
+    # the tropical and southern rows of the same generation (2026-11-30), asked for by the advisor on 2026-11-19 before
+    # the surrogate is trained ("ten north, ten south or so", not the equator itself, and the southern hemisphere): the
+    # same design from the same year-330 states. 10 S, 20 S and 30 S are rows of the October latitude sweep; 25 S is the
+    # southern section of the volume-transport generations and compares with its Sverdrup campaign. Rows south of 30 S
+    # cross the Deacon cell, which the bolus transport partly compensates, and wait for the bolus velocity in the cost.
+    # sec_amoc names the nearest overturning index forward_state.py writes (there is none at these rows).
+    'kappa_v_heat_sec10N': dict(jsec=109, kmax=36, sec_name='10 N', sec_amoc='amoc26', since='2026-11-30', prev_5yr_job=None,
+                                legs_from='kappa_v_legs_extension', units='PW', old_campaign=None, niter0=5797440, quantity='heat'),
+    'kappa_v_heat_sec10S': dict(jsec=89, kmax=36, sec_name='10 S', sec_amoc='amoc25S', since='2026-11-30', prev_5yr_job=None,
+                                legs_from='kappa_v_legs_extension', units='PW', old_campaign=None, niter0=5797440, quantity='heat'),
+    'kappa_v_heat_sec20S': dict(jsec=79, kmax=36, sec_name='20 S', sec_amoc='amoc25S', since='2026-11-30', prev_5yr_job=None,
+                                legs_from='kappa_v_legs_extension', units='PW', old_campaign=None, niter0=5797440, quantity='heat'),
+    'kappa_v_heat_sec25S': dict(jsec=73, kmax=36, sec_name='25 S', sec_amoc='amoc25S', since='2026-11-30', prev_5yr_job=None,
+                                legs_from='kappa_v_legs_extension', units='PW', old_campaign='kappa_v_ensemble_gmFwd_sec25S_Sv', niter0=5797440, quantity='heat'),
+    'kappa_v_heat_sec30S': dict(jsec=68, kmax=36, sec_name='30 S', sec_amoc='amoc25S', since='2026-11-30', prev_5yr_job=None,
+                                legs_from='kappa_v_legs_extension', units='PW', old_campaign=None, niter0=5797440, quantity='heat'),
 }
 CAMPAIGN = os.environ.get('CAMPAIGN_NAME', 'kappa_v_ensemble_gmFwd_sec43N')
 if CAMPAIGN not in COST_SECTION:
@@ -131,7 +147,8 @@ OLD_CAMPAIGN = _CS['old_campaign']             # the first-generation campaign o
 J_UNIT = {'Sv': 'Sv', 'PW': 'PW'}.get(UNITS, 'tile units')   # what fc is in, for axis labels
 J_SCALE = 16.6 if UNITS == 'Sv' else 1.0           # for limits and thresholds written in the first generation's units
 # south to north, for the cross-section comparison: the four campaigns of this campaign's generation
-HEAT_SECTIONS = ['kappa_v_heat_sec%s' % t for t in ('20N', '26N', '32N', '38N', '43N', '48N', '54N', '60N')]   # south to north
+HEAT_SECTIONS = ['kappa_v_heat_sec%s' % t for t in ('30S', '25S', '20S', '10S', '10N',                           # south to north;
+                                                    '20N', '26N', '32N', '38N', '43N', '48N', '54N', '60N')]    # the first five since 2026-11-30
 SECTION_ORDER = HEAT_SECTIONS if UNITS == 'PW' else (['kappa_v_ensemble_gmFwd_sec25S_Sv', 'kappa_v_ensemble_gmFwd_sec26N_Sv848', 'kappa_v_ensemble_gmFwd_sec43N_Sv',
                   'kappa_v_ensemble_gmFwd_sec60N_Sv848'] if UNITS == 'Sv' else
                  ['kappa_v_ensemble_gmFwd_sec25S', 'kappa_v_ensemble_gmFwd', 'kappa_v_ensemble_gmFwd_sec43N',

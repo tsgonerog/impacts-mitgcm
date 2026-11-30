@@ -3,6 +3,16 @@
 # sweeps of ONE cost section, from the YEAR-330 states of the extended kappa_v legs.
 #
 #     CAMPAIGN_NAME=kappa_v_heat_sec43N ./submit_heat_campaign.sh
+#     CAMPAIGN_NAME=kappa_v_heat_sec10N STAGE=reference ./submit_heat_campaign.sh   # the reference adjoint alone
+#     CAMPAIGN_NAME=kappa_v_heat_sec10N STAGE=rest ./submit_heat_campaign.sh        # then the members and the sweeps
+#
+# STAGE (2026-11-30) splits one campaign's submission so that the reference adjoints of several rows can be put at the
+# head of the queue: "reference" writes the job map with the state rows and submits the reference adjoint alone;
+# "rest" appends the seven member adjoints and the finite-difference sweeps to that map and starts the watcher. Unset
+# (or "all") it does both at once, as on 2026-11-11.
+#
+# Since 2026-11-30 also the tropical and southern rows the advisor asked for on 2026-11-19: 10 N, 10 S, 20 S, 25 S and
+# 30 S (campaign.py says why these). The finite-difference sweeps are the standard eighteen of the northern rows.
 #
 # What differs from submit_campaign.sh (the generations from the legs' year 180, 2026-09 to 2026-11-01):
 #   - the cost is the full-column meridional heat transport (IMPACTS_COST_QUANTITY=heat, cost_atl_kmaxdepth=36 = Nr),
@@ -33,7 +43,9 @@ export SCRATCH_ROOT=${SCRATCH_ROOT:-/scratch2/$USER}
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SETUP="$(cd "$HERE/../../../../MITgcm_c69m/mysetups/DINO_1deg" && pwd)"
 O=$SCRATCH_ROOT/DINO_1deg_outputs
-CAMPAIGN=${CAMPAIGN_NAME:?set CAMPAIGN_NAME to one of kappa_v_heat_sec20N 26N 32N 38N 43N 48N 54N 60N}
+CAMPAIGN=${CAMPAIGN_NAME:?set CAMPAIGN_NAME to one of kappa_v_heat_sec30S 25S 20S 10S 10N 20N 26N 32N 38N 43N 48N 54N 60N}
+STAGE=${STAGE:-all}
+case "$STAGE" in all|reference|rest) ;; *) echo "STAGE must be all, reference or rest"; exit 1 ;; esac
 STATE=kappa_v_legs_extension                 # the campaign whose chunk-3 runs hold the year-330 states
 S=$O/analysis/$STATE
 A=$O/analysis/$CAMPAIGN
@@ -49,6 +61,11 @@ case "$CAMPAIGN" in                           # 1-based rows (campaign.py holds 
   kappa_v_heat_sec48N) JSEC=155 ;;            # 48.1 N
   kappa_v_heat_sec54N) JSEC=164 ;;            # 53.8 N
   kappa_v_heat_sec60N) JSEC=175 ;;            # 59.8 N
+  kappa_v_heat_sec10N) JSEC=110 ;;            # 9.95 N  (the tropical and southern rows of 2026-11-30)
+  kappa_v_heat_sec10S) JSEC=90  ;;            # 9.95 S, a row of the October sweep
+  kappa_v_heat_sec20S) JSEC=80  ;;            # 19.6 S, a row of the sweep
+  kappa_v_heat_sec25S) JSEC=74  ;;            # 25.2 S, the southern section of the volume-transport generations
+  kappa_v_heat_sec30S) JSEC=69  ;;            # 29.6 S, a row of the sweep; the last north of the Deacon cell
   *) echo "campaign $CAMPAIGN is not a heat campaign of this script"; exit 1 ;;
 esac
 KMAX=36                                       # the whole column: the heat transport, not its upper branch
@@ -56,7 +73,7 @@ BI=$SETUP/build_tapAdj_ckpAll/build_info.txt
 grep -q '^cost_section=namelist' "$BI" 2>/dev/null || { echo "build_tapAdj_ckpAll does not record cost_section=namelist: rebuild first"; exit 1; }
 grep -q '^cost_quantities=volume,heat' "$BI" || { echo "build_tapAdj_ckpAll does not record cost_quantities=volume,heat: rebuild from main first"; exit 1; }
 export IMPACTS_COST_JSEC=$JSEC IMPACTS_COST_KMAXDEPTH=$KMAX IMPACTS_COST_QUANTITY=heat
-echo "campaign $CAMPAIGN: heat transport across row $JSEC, $KMAX levels, from the year-$YEAR states"
+echo "campaign $CAMPAIGN (stage $STAGE): heat transport across row $JSEC, $KMAX levels, from the year-$YEAR states"
 
 # the states: the chunk-3 rows of the extension's job map
 [ -f "$S/job_map.tsv" ] || { echo "no job map at $S/job_map.tsv"; exit 1; }
@@ -80,17 +97,23 @@ for n in $THETA_BOXES; do [ -f "$PK/$n/$PKNAME.data" ] || { echo "perturbed pick
 mkdir -p "$A"
 cd "$SETUP"
 MAP=$A/job_map.tsv
-[ -f "$MAP" ] && mv "$MAP" "$MAP.$(date +%Y%m%d_%H%M%S)"
-printf 'job\trole\ttag\tpickup_from\tdepends_on\n' > "$MAP"
 jid() { tail -1 | grep -oE '^[0-9]+'; }
 row() { printf '%s\t%s\t%s\t%s\t%s\n' "$@" >> "$MAP"; }
-while IFS=$'\t' read -r j role tag pk dep; do
-  [ "$role" = "forward leg extension yr 280-330" ] && row "$j" "forward leg (year-$YEAR state: chunk 3 of $STATE)" "$tag" "$pk" "$dep"
-done < <(tail -n +2 "$S/job_map.tsv")
-
-j=$(IMPACTS_TEST_CASE=kappa_v_ensemble/REF_ReMax2_gmFwd_approxAdv$SUF IMPACTS_PICKUP_RUN_DIR=$REF_DIR \
-    $SUB scripts/submit_tapAdj.sh --parsable --mail-type=END | jid)
-row "$j" "reference adjoint 5 yr" "kappa_v_ensemble/REF_ReMax2_gmFwd_approxAdv$SUF" "REF state ${ST[REF]} yr $YEAR" "-"
+if [ "$STAGE" = rest ]; then                  # the map of STAGE=reference is appended to, never rotated
+  [ -f "$MAP" ] || { echo "STAGE=rest: no $MAP; run STAGE=reference first"; exit 1; }
+  grep -q 'reference adjoint 5 yr' "$MAP" || { echo "STAGE=rest: $MAP has no reference row"; exit 1; }
+  if grep -q 'member adjoint 5 yr' "$MAP"; then echo "STAGE=rest: $MAP already holds the member rows"; exit 1; fi
+else
+  [ -f "$MAP" ] && mv "$MAP" "$MAP.$(date +%Y%m%d_%H%M%S)"
+  printf 'job\trole\ttag\tpickup_from\tdepends_on\n' > "$MAP"
+  while IFS=$'\t' read -r j role tag pk dep; do
+    [ "$role" = "forward leg extension yr 280-330" ] && row "$j" "forward leg (year-$YEAR state: chunk 3 of $STATE)" "$tag" "$pk" "$dep"
+  done < <(tail -n +2 "$S/job_map.tsv")
+  j=$(IMPACTS_TEST_CASE=kappa_v_ensemble/REF_ReMax2_gmFwd_approxAdv$SUF IMPACTS_PICKUP_RUN_DIR=$REF_DIR \
+      $SUB scripts/submit_tapAdj.sh --parsable --mail-type=END | jid)
+  row "$j" "reference adjoint 5 yr" "kappa_v_ensemble/REF_ReMax2_gmFwd_approxAdv$SUF" "REF state ${ST[REF]} yr $YEAR" "-"
+fi
+if [ "$STAGE" != reference ]; then
 for k in 1 2 3 4 5 6 7; do
   j=$(IMPACTS_TEST_CASE=kappa_v_ensemble/M${k}_ReMax2_gmFwd_approxAdv$SUF IMPACTS_PICKUP_RUN_DIR=$(statedir M$k) \
       $SUB scripts/submit_tapAdj.sh --parsable --mail-type=END | jid)
@@ -111,7 +134,9 @@ for n in $THETA_BOXES; do
       $SUB scripts/submit_tapAdj.sh --parsable --mail-type=NONE | jid)
   row "$j" "FD theta sweep $n" "fd_checks/thetaPatchFD_ReMax2_gmFwd_approxAdv$SUF" "REF state yr $YEAR + $n (of $STATE)" "-"
 done
+fi
 column -t -s $'\t' "$MAP"
+[ "$STAGE" = reference ] && { echo "stage reference: the reference adjoint is submitted; STAGE=rest submits the members and the sweeps"; exit 0; }
 
 # the watcher, detached from this shell: cancels each FD sweep once its cost is printed, logs state changes
 LOG=$A/watch_$(date +%Y%m%d_%H%M).log

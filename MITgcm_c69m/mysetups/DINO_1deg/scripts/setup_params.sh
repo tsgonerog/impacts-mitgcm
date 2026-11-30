@@ -139,6 +139,11 @@ cost_section_token() {
     141) echo sec38N ;;
     155) echo sec48N ;;
     164) echo sec54N ;;
+    # its tropical and southern rows of 2026-11-30 (the advisor's request of 2026-11-19); 25 S is row 74 above
+    110) echo sec10N ;;
+    90)  echo sec10S ;;
+    80)  echo sec20S ;;
+    69)  echo sec30S ;;
     *)   echo "jsec$1" ;;
   esac
 }
