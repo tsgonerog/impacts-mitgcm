@@ -331,8 +331,8 @@ def sections_on_psi():
     ax.set_ylim(-4000, 0)
     ax.set_xlim(lat.min(), lat.max())
     if c.UNITS == 'PW':
-        ttl = ('The eight cost sections on the overturning of the spin-up 31203, years 190-200\n'
-               '(each cost: the heat transport across one row over the full column, surface to sea floor)')
+        ttl = ('The %d cost rows on the overturning of the spin-up 31203, years 190-200\n'
+               '(each cost: the heat transport across one row over the full column, surface to sea floor)') % len(geo)
     else:
         ttl = ('The four cost sections on the overturning of the spin-up 31203, years 190-200\n'
                '(each cost: the transport across one row, from the surface to the marked interface)')
@@ -606,6 +606,9 @@ def sections_pattern_corr_leads():
     _corr_grid(s, have, 'sections_pattern_corr_leads')
     cut = [(v, l) for v, l in have if v in ('ADJtheta', 'ADJdiffkr', 'ADJtaux', 'ADJqnet')]
     _corr_grid(s, cut, 'sections_pattern_corr_leads_slide', transpose=True)
+    for v, l in have:     # one variable, the three leads in a row: the size at which thirteen rows' numbers read on a slide
+        if v in ('ADJtheta', 'ADJdiffkr', 'ADJtaux'):
+            _corr_grid(s, [(v, l)], 'sections_pattern_corr_leads_%s' % v)
 
 
 @figure
@@ -623,36 +626,40 @@ def sections_corr_vs_separation():
     ia, ib = np.triu_indices(len(names), 1)
     sep = np.abs(lat[ia] - lat[ib])
     cross = lat[ia] * lat[ib] < 0
-    ncol = 4
-    nrow = int(np.ceil(len(have) / ncol))
-    fig, axs = plt.subplots(nrow, ncol, figsize=(3.0 * ncol + 0.4, 2.7 * nrow + 0.5), squeeze=False, sharex=True, sharey=True)
-    for ax, (var, vlab) in zip(axs.ravel(), have):
-        for L, col in zip(LEADS, c.SERIES):
-            M = _corr_matrix(s, '%s_L%.3f' % (var, L))[ia, ib]
-            ax.scatter(sep[~cross], M[~cross], s=13, color=col, alpha=0.85, lw=0, label='lead %s' % LEAD_LAB[L])
-            if cross.any():
-                ax.scatter(sep[cross], M[cross], s=13, facecolors='none', edgecolors=col, lw=0.8)
-            near = sep[~cross]                                  # the median over 10-degree bins, same-hemisphere pairs
-            edges = np.arange(0, max(near.max(), 10) + 10, 10)
-            xm = [np.median(near[(near >= a) & (near < b)]) for a, b in zip(edges[:-1], edges[1:]) if ((near >= a) & (near < b)).any()]
-            ym = [np.nanmedian(M[~cross][(near >= a) & (near < b)]) for a, b in zip(edges[:-1], edges[1:]) if ((near >= a) & (near < b)).any()]
-            ax.plot(xm, ym, color=col, lw=1.4)
-        ax.axhline(0, color=c.AXIS_C, lw=0.8)
-        ax.set_title(vlab, fontsize=9)
-        ax.set_ylim(-0.4, 1)
-        ax.tick_params(labelsize=8, labelbottom=True)
-    for ax in axs.ravel()[len(have):]:
-        ax.axis('off')
-    fig.supxlabel('distance between the two rows (degrees of latitude)', fontsize=8.5)
-    for ax in axs[:, 0]:
-        ax.set_ylabel('pattern correlation', fontsize=8)
-    axs[0, 0].legend(fontsize=7.5, frameon=False, loc='upper right')
-    fig.suptitle('How far apart two cost rows can be: the correlation between their reference adjoints against their separation\n'
-                 '(lines: median per 10 degrees, pairs in one hemisphere; hollow: pairs across the equator)', fontsize=9.5)
-    fig.tight_layout()
-    fig.savefig(FIGS / 'sections_corr_vs_separation.png', dpi=200)
-    plt.close(fig)
-    print('wrote', FIGS / 'sections_corr_vs_separation.png')
+    def draw(vars_, ncol, fname):
+        nrow = int(np.ceil(len(vars_) / ncol))
+        fig, axs = plt.subplots(nrow, ncol, figsize=(3.0 * ncol + 0.4, 2.7 * nrow + 0.5), squeeze=False, sharex=True, sharey=True)
+        for ax, (var, vlab) in zip(axs.ravel(), vars_):
+            for L, col in zip(LEADS, c.SERIES):
+                M = _corr_matrix(s, '%s_L%.3f' % (var, L))[ia, ib]
+                ax.scatter(sep[~cross], M[~cross], s=13, color=col, alpha=0.85, lw=0, label='lead %s' % LEAD_LAB[L])
+                if cross.any():
+                    ax.scatter(sep[cross], M[cross], s=13, facecolors='none', edgecolors=col, lw=0.8)
+                near = sep[~cross]                                  # the median over 10-degree bins, same-hemisphere pairs
+                edges = np.arange(0, max(near.max(), 10) + 10, 10)
+                xm = [np.median(near[(near >= a) & (near < b)]) for a, b in zip(edges[:-1], edges[1:]) if ((near >= a) & (near < b)).any()]
+                ym = [np.nanmedian(M[~cross][(near >= a) & (near < b)]) for a, b in zip(edges[:-1], edges[1:]) if ((near >= a) & (near < b)).any()]
+                ax.plot(xm, ym, color=col, lw=1.4)
+            ax.axhline(0, color=c.AXIS_C, lw=0.8)
+            ax.set_title(vlab, fontsize=9)
+            ax.set_ylim(-0.4, 1)
+            ax.tick_params(labelsize=8, labelbottom=True)
+        for ax in axs.ravel()[len(vars_):]:
+            ax.axis('off')
+        fig.supxlabel('distance between the two rows (degrees of latitude)', fontsize=8.5)
+        for ax in axs[:, 0]:
+            ax.set_ylabel('pattern correlation', fontsize=8)
+        axs[0, 0].legend(fontsize=7.5, frameon=False, loc='upper right')
+        fig.suptitle('How far apart two cost rows can be: the correlation between their reference adjoints against their separation\n'
+                     '(lines: median per 10 degrees, pairs in one hemisphere; hollow: pairs across the equator)', fontsize=9.5)
+        fig.tight_layout()
+        fig.savefig(FIGS / (fname + '.png'), dpi=200)
+        plt.close(fig)
+        print('wrote', FIGS / (fname + '.png'))
+
+    draw(have, 4, 'sections_corr_vs_separation')
+    # four variables in one row, for a 16:9 slide
+    draw([(v, l) for v, l in have if v in ('ADJtheta', 'ADJdiffkr', 'ADJtaux', 'ADJqnet')], 4, 'sections_corr_vs_separation_slide')
 
 
 @figure
@@ -744,6 +751,52 @@ def sections_fd_checks():
 
 
 @figure
+def sections_fd_by_row():
+    """The finite-difference checks read along the section axis: adjoint / finite difference at every row, south to
+    north, one line per perturbation. Hollow markers: the finite difference is below twice the cost's monthly noise."""
+    names = sections()
+    main = [('kappa_v', 'κ_v +10 % everywhere', c.SERIES[0]), ('zonal', 'zonal wind stress everywhere', c.SERIES[1])]
+    boxes = ['40-50 N', '45-60 N', '0-10 N', '40-60 S']
+    fig, ax = plt.subplots(figsize=(10.5, 3.9))
+    x = np.arange(len(names))
+
+    def ratios(key):
+        y, ok = [], []
+        for n in names:
+            fd = load(n, 'stats/fd_checks.csv'); nf = load(n, 'stats/noise_floor.json')
+            r = fd[fd.test.str.contains(key, regex=False)] if fd is not None else []
+            if len(r):
+                y.append(float(r.iloc[0].adjoint / r.iloc[0].fd_central))
+                ok.append(abs(float(r.iloc[0].fd_central)) >= 2 * (nf['jproxy']['std_monthly'] if nf else 0.0))
+            else:
+                y.append(np.nan); ok.append(False)
+        return np.clip(np.array(y), -1.0, 3.0), np.array(ok)
+
+    for i, key in enumerate(boxes):       # the four temperature boxes, thin and grey: the background of the picture
+        y, ok = ratios(key)
+        ax.plot(x, y, color=c.MUTED, lw=1.0, alpha=0.7, marker='o', ms=3, label='temperature in a box (four boxes)' if i == 0 else None)
+    for key, lab, col in main:
+        y, ok = ratios(key)
+        ax.plot(x, y, color=col, lw=2.0, label=lab)
+        ax.scatter(x, y, s=34, color=col, zorder=3)
+    ax.axhline(1.0, color=c.INK, lw=0.9)
+    ax.axhspan(0.8, 1.2, color=c.GRID_C, alpha=0.6, lw=0)
+    ax.text(len(names) - 0.6, 1.0, 'within 20 %', fontsize=7.5, color=c.INK2, va='center', ha='left', rotation=90)
+    ax.set_xticks(x)
+    ax.set_xticklabels([short(n) for n in names], fontsize=8.5)
+    ax.set_xlim(-0.4, len(names) - 0.4)
+    ax.set_ylim(-1.15, 2.6)
+    ax.set_ylabel('adjoint / finite difference')
+    ax.set_xlabel('cost row (values below −1 are drawn at −1)')
+    ax.legend(fontsize=8, ncol=3, loc='upper center', frameon=False)
+    ax.grid(axis='x', visible=False)
+    fig.tight_layout()
+    fig.savefig(FIGS / 'sections_fd_by_row.png', dpi=200)
+    plt.close(fig)
+    print('wrote', FIGS / 'sections_fd_by_row.png')
+
+
+@figure
 def sections_jproxy_spinup():
     """The cost proxy of the spin-up at the four sections: what each cost measures through 170 years, and its noise."""
     names = [n for n in c.SECTION_ORDER if (A(n) / 'cache' / 'spinup_series.csv').exists()]
@@ -824,11 +877,52 @@ def film(stride=12, deck=None, **_):
                                                         'fixed, 99.5th pct = %.3e' % vmax, 'dJ/K m']) + '\n')
 
 
-STEPS = {'table': table, 'corr': corr, 'figures': figures, 'film': film}
+def film_rows(stride=12, deck=None, rows=('30 S', '10 S', '10 N', '43 N'), stem='rows_theta', **_):
+    """The column sum of the temperature sensitivity of a few rows' reference adjoints side by side, backwards in
+    time; each panel on its own fixed scale (its 99.5th percentile over the film, printed under it), because the
+    rows' amplitudes differ by an order of magnitude."""
+    ensure()
+    names = [n for n in c.SECTION_ORDER if short(n) in rows and ref_ready(n)]
+    g = c.grid()
+    m = c.mask('ADJtheta')
+    its = c.ITERS[::stride][::-1]
+    cols, vm = {}, {}
+    for n in names:
+        d = c.run_dir(jobs(n)[0]['REF'])
+        cols[n] = np.array([colsum(c.read_mds(c.dump_base(d, 'ADJtheta', it), np.float32).astype(np.float64), m) for it in its])
+        vm[n] = c.robust_sym(cols[n], 99.5)
+    mf.c.ANIMS = ANIMS
+    fl = mf.Film(stem, [deck] if deck else [])
+    for i, it in enumerate(its):
+        L = float(c.lead_years(it))
+        fig, axs = plt.subplots(1, len(names), figsize=(2.5 * len(names) + 0.9, 4.5), squeeze=False, sharey=True)
+        fig.subplots_adjust(top=0.80, bottom=0.07, left=0.06, right=0.90, wspace=0.10)
+        for ax, n in zip(axs[0], names):
+            pm = ax.pcolormesh(g['XC'], g['YC'], np.ma.masked_invalid(cols[n][i]) / vm[n], cmap=c.diverging_cmap(),
+                               vmin=-1, vmax=1, shading='auto', rasterized=True)
+            jj = c.COST_SECTION[n]['jsec']
+            ax.plot(g['XC'][jj], g['YC'][jj], color=c.INK, lw=1.1)
+            ax.set_title('cost at %s' % short(n), fontsize=10, color=c.INK, weight='bold')
+            ax.text(0.97, 0.02, '±%.1e' % vm[n], transform=ax.transAxes, ha='right', va='bottom', fontsize=7.5, color=c.INK2,
+                    bbox=dict(fc=c.SURFACE, ec='none', alpha=0.8, pad=1))
+            ax.set_xticks([])
+            ax.set_yticks([-60, -30, 0, 30, 60])
+            ax.tick_params(labelsize=7.5)
+            ax.grid(False)
+        fig.suptitle('sensitivity of the heat transport across one row to temperature, summed over the column\n'
+                     '%4.2f yr before the end of the cost window' % L, fontsize=10.5, y=0.985)
+        cb = fig.colorbar(pm, ax=axs[0], shrink=0.8, pad=0.015, ticks=[-1, 0, 1])
+        cb.set_label('fraction of the amplitude printed in each panel', fontsize=8)
+        cb.ax.tick_params(labelsize=7.5)
+        fl.add(fig)
+    fl.close()
+
+
+STEPS = {'table': table, 'corr': corr, 'figures': figures, 'film': film, 'film_rows': film_rows}
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('steps', nargs='+', help="table | corr | figures [names] | film | all")
+    ap.add_argument('steps', nargs='+', help="table | corr | figures [names] | film | film_rows | all")
     ap.add_argument('--deck', default=None, help='copy the film into this directory (the deck\'s figures/)')
     ap.add_argument('--stride', type=int, default=12, help='dumps between film frames (a dump is 5 d)')
     a = ap.parse_args()

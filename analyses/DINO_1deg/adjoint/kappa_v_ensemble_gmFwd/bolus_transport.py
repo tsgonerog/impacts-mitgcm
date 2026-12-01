@@ -336,6 +336,37 @@ def fig_members(wname='5yr'):
     print('wrote', FIGS / 'bolus_cost_vs_kappa.png')
 
 
+def fig_cost_rows(wname='last_month'):
+    """The cost of the heat-transport adjoints against kappa_v at every row: the Eulerian transport over the last
+    month of the window, from the diagnostic runs (which reproduce the adjoints' fc), so that all thirteen rows and
+    eight members are on one figure whether or not a row's adjoints have all ended."""
+    br = pd.read_csv(STATS / 'bolus_by_row.csv')
+    br = br[br.window == wname]
+    runs = [r for r in c.RUN_ORDER if r in set(br.run)]
+    secs = [r[0] for r in rows()]
+    fig, axs = plt.subplots(2, 7, figsize=(13.2, 4.6), squeeze=False, sharex=True)
+    for ax, sec in zip(axs.ravel(), secs):
+        s = br[br.section == sec].set_index('run').loc[runs]
+        south = sec.endswith('S')
+        col = c.SERIES[1] if south else c.SERIES[0]
+        ax.plot(s.factor, s.eulerian, 'o-', ms=3.2, color=col)
+        ax.plot([1.0], [s.eulerian['REF']], 'o', ms=6, mfc='none', mec=c.INK, mew=1.1)
+        ax.set_xscale('log', base=2)
+        ax.axhline(0, color=c.AXIS_C, lw=0.8)
+        ax.set_title(sec, fontsize=9.5, color=col, weight='bold')
+        ax.tick_params(labelsize=7.5)
+        ax.set_xticks([0.25, 1, 4, 16])
+        ax.set_xticklabels(['¼', '1', '4', '16'])
+    for ax in axs.ravel()[len(secs):]:
+        ax.axis('off')
+    fig.supxlabel('κ_v as a multiple of the reference (circle: the reference)', fontsize=9)
+    fig.supylabel('northward heat transport across the row [PW]', fontsize=9)
+    fig.tight_layout()
+    fig.savefig(FIGS / 'cost_vs_kappa_rows.png', dpi=200)
+    plt.close(fig)
+    print('wrote', FIGS / 'cost_vs_kappa_rows.png')
+
+
 def figures(**_):
     c.setup_style()
     FIGS.mkdir(parents=True, exist_ok=True)
@@ -345,6 +376,7 @@ def figures(**_):
         fig_overturning()
         fig_heat()
     fig_members()
+    fig_cost_rows()
 
 
 if __name__ == '__main__':
