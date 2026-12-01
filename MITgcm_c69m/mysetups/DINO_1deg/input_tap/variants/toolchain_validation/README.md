@@ -6,6 +6,7 @@ the bitwise comparisons of rebuilt executables that use the live namelist.
 | Tag | What it stages | Why |
 | --- | --- | --- |
 | `from180yrPk_viscRef_ReMax2_dynDiag5d` | the live `data` (a copy, identical on 2026-10-29) and the live `data.diagnostics` with `dynDiag` written every 5 days (`frequency(2) = 432000.`) instead of every 30.5 days | a check of the cost's value against the model's own velocity: `cost_atlantic_heat.F` computes J in Sverdrups since 2026-10-29, and a 5-day record of `VVEL` lets the transport across the cost row be recomputed offline from the run's own output over the same window the cost averaged (a 5-day run) or six of them (a 30-day run). The live frequency never writes a record inside a 30-day run |
+| `REF_ReMax2_gmFwd_approxAdv_from330yrPk_gmDiag5d` | the reference member's namelist from its year-330 state (a copy of `kappa_v_ensemble/data_REF_ReMax2_gmFwd_approxAdv_from330yrPk`) and the live `data.diagnostics` with `dynDiag` every 5 days plus a `gmDiag` stream (`GM_Kwy`, `VVELTH`) every 5 days | the check of `cost_atl_bolus` (2026-12-01): a 30-day run with the option off and one with it on; `fc` of the first must equal the Eulerian transport recomputed from `VVELTH`, and the difference of the two the bolus transport recomputed from `GM_Kwy` and `THETA` over the same 30 days (`bolus_cost_check.py` of the campaign suite) |
 
 Runs: 31737 (5 d) and 31738 (30 d) of 2026-10-29, the validation of the
 rewrite, both under `runs/adjoint/toolchain_validation/` with the check's

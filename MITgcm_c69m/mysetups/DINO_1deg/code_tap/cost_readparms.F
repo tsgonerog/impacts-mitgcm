@@ -1,4 +1,7 @@
 #include "COST_OPTIONS.h"
+#ifdef ALLOW_GMREDI
+# include "GMREDI_OPTIONS.h"
+#endif
 
       SUBROUTINE COST_READPARMS( myThid )
 
@@ -22,6 +25,9 @@ c     == global variables ==
 #include "GRID.h"
 #include "PARAMS.h"
 #include "cost.h"
+#ifdef ALLOW_GMREDI
+# include "GMREDI.h"
+#endif
 
 c     == routine arguments ==
       INTEGER myThid
@@ -41,6 +47,7 @@ c     them as parameter statements until then (cost.h says what they are).
       NAMELIST /cost_nml/
      &         mult_atl, mult_test, mult_tracer,
      &         cost_atl_jsec, cost_atl_kmaxdepth, cost_atl_quantity,
+     &         cost_atl_bolus,
      &         multTheta, multSalt, multUvel, multVvel, multEtan,
      &         mult_depth,
 #ifdef ALLOW_COST_HFLUXM
@@ -72,6 +79,8 @@ c--     (848 m, 24 levels); a data.cost that sets neither measures that section
         cost_atl_kmaxdepth    =      24
 c--     what the section integrates: 'volume' (Sv) or 'heat' (PW; 2026-10-31)
         cost_atl_quantity     =      'volume'
+c--     the GM bolus velocity added to vVel in that integral (2026-12-01)
+        cost_atl_bolus        =      .FALSE.
 
 c--     30*24*3600 = 2592000 = 1 model month
         lastinterval = 2592000.
@@ -134,6 +143,32 @@ cgf : to compile previous line user is expected to provide cost_weights.F
        CALL ALL_PROC_DIE( 0 )
        STOP 'ABNORMAL END: S/R COST_READPARMS'
       ENDIF
+      IF ( cost_atl_bolus .AND. .NOT.useGMRedi ) THEN
+       WRITE(msgBuf,'(2A)')
+     & 'S/R COST_READPARMS: cost_atl_bolus needs GM/Redi in the',
+     & ' forward model (useGMRedi=.TRUE. in data.pkg)'
+       CALL PRINT_ERROR( msgBuf, myThid )
+       CALL ALL_PROC_DIE( 0 )
+       STOP 'ABNORMAL END: S/R COST_READPARMS'
+      ENDIF
+#ifdef ALLOW_GMREDI
+      IF ( cost_atl_bolus .AND. GM_AdvForm ) THEN
+       WRITE(msgBuf,'(2A)')
+     & 'S/R COST_READPARMS: cost_atl_bolus is written for the',
+     & ' skew-flux form of GM/Redi (GM_AdvForm=.FALSE.)'
+       CALL PRINT_ERROR( msgBuf, myThid )
+       CALL ALL_PROC_DIE( 0 )
+       STOP 'ABNORMAL END: S/R COST_READPARMS'
+      ENDIF
+#else
+      IF ( cost_atl_bolus ) THEN
+       WRITE(msgBuf,'(A)')
+     & 'S/R COST_READPARMS: cost_atl_bolus needs pkg/gmredi compiled'
+       CALL PRINT_ERROR( msgBuf, myThid )
+       CALL ALL_PROC_DIE( 0 )
+       STOP 'ABNORMAL END: S/R COST_READPARMS'
+      ENDIF
+#endif
       IF ( cost_atl_quantity .EQ. 'heat' .AND.
      &     cost_atl_kmaxdepth .LT. Nr ) THEN
        WRITE(msgBuf,'(A,I3,A,I3,A)')
@@ -180,6 +215,9 @@ C
       CALL WRITE_0D_C( cost_atl_quantity, -1, INDEX_NONE,
      &'cost_atl_quantity =',
      &'   /* volume (Sv) or heat (PW) across the section */')
+      CALL WRITE_0D_L( cost_atl_bolus, INDEX_NONE,
+     &'cost_atl_bolus =',
+     &'   /* the GM bolus velocity added to vVel in the section */')
 
       WRITE(msgBuf,'(A)')
      &'// ======================================================='

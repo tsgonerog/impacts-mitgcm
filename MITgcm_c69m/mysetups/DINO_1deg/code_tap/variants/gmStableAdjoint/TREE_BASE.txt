@@ -1,0 +1,12 @@
+# Tree files the copies in this directory shadow, and the git blob of each tree
+# file they were derived from (checkpoint69m). GMREDI_OPTIONS.h here is the
+# setup's code_tap/GMREDI_OPTIONS.h with GMREDI_WITH_STABLE_ADJOINT defined;
+# the blob records the tree's options file it descends from.
+# tools/check_variant_shadows.sh, run by tools/pre_push_check.sh, fails when the
+# tree file changes: carry the change into the copy, then
+#     tools/check_variant_shadows.sh --record <this directory>
+#
+# file                         tree path under MITgcm_c69m/MITgcm            blob
+GMREDI_OPTIONS.h               pkg/gmredi/GMREDI_OPTIONS.h                   0a12f4576e9a852eb56392afe44d1a583fa24aa6
+zero_adj_tap.F                 -   new file: GMSTABLE_READ (the optional data.gmstable), ZERO_ADJ_LOC_B (the Tapenade adjoint of the tree's ZERO_ADJ_LOC, which the tree provides for TAF only, adzero_adj.F) and GMSTABLE_AD_TAPER
+gmredi_slope_limit.F           pkg/gmredi/gmredi_slope_limit.F               052f26faac0f139e7149ec2869d97d850c5b5f23

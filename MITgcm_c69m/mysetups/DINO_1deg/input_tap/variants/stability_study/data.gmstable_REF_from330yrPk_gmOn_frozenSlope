@@ -1,0 +1,3 @@
+ &GMSTABLE_NML
+ zeroSlopeAdjoint = .TRUE.,
+ /

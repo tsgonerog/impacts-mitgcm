@@ -68,6 +68,8 @@
 # in the STAGED data.cost -- only for a build whose build_info.txt records
 # cost_section=namelist (DINO since 2026-10-20; a build with the section as
 # parameter statements is refused, since the namelist would not reach it).
+# IMPACTS_COST_BOLUS (1 or 0; since 2026-12-01) sets cost_atl_bolus the same way, for
+# a build whose record carries cost_bolus=yes.
 # IMPACTS_COST_QUANTITY (volume or heat; since 2026-10-31) sets cost_atl_quantity
 # the same way, for a build whose record carries cost_quantities.
 # The duration and frequency overrides are read by the definition.
@@ -321,6 +323,21 @@ if [[ "$RUN_MODE" = tapAdj && "$cost_section_rec" = namelist ]] && declare -F co
     qt=$(cost_quantity_token "$quantity_eff"); [[ -z "$qt" ]] || cost_token="${cost_token}_$qt"
   fi
   echo "cost quantity: $quantity_eff"
+  # the bolus option (DINO since 2026-12-01), the same way: IMPACTS_COST_BOLUS (1/0), else the data.cost
+  # to be staged, else off; a run with it carries _bolus after the quantity
+  case "${IMPACTS_COST_BOLUS:-}" in
+    1) bolus_eff=true ;; 0) bolus_eff=false ;;
+    "") if grep -qiE '^[[:space:]]*cost_atl_bolus[[:space:]]*=[[:space:]]*\.true\.' "$cost_src"; then bolus_eff=true; else bolus_eff=false; fi ;;
+    *) echo "ERROR: IMPACTS_COST_BOLUS must be 1 or 0, got '$IMPACTS_COST_BOLUS'"; exit 1 ;;
+  esac
+  if [[ "$bolus_eff" = true ]]; then
+    grep -q '^cost_bolus=yes' "$build_info" || {
+      echo "ERROR: the run asks for the bolus velocity in the cost, but $build_dir's build_info.txt records no"
+      echo "       cost_bolus=yes line: its cost routine has no cost_atl_bolus (DINO since 2026-12-01). Rebuild."
+      exit 1; }
+    cost_token="${cost_token}_bolus"
+  fi
+  echo "cost bolus velocity: $bolus_eff"
 fi
 # Duration label: whole years as "<n>yr", otherwise "<n>d", so the run
 # directory matches the scratch naming convention (DINO: 366-day years, SOMA: 360).
@@ -398,6 +415,16 @@ if [[ "$RUN_MODE" = tapAdj ]]; then
   [[ -z "${IMPACTS_COST_JSEC:-}" ]]      || set_cost_key cost_atl_jsec "$IMPACTS_COST_JSEC"
   [[ -z "${IMPACTS_COST_KMAXDEPTH:-}" ]] || set_cost_key cost_atl_kmaxdepth "$IMPACTS_COST_KMAXDEPTH"
   [[ -z "${IMPACTS_COST_QUANTITY:-}" ]]  || set_cost_key cost_atl_quantity "'$IMPACTS_COST_QUANTITY'"
+  case "${IMPACTS_COST_BOLUS:-}" in
+    1) set_cost_key cost_atl_bolus ".TRUE." ;;
+    0) set_cost_key cost_atl_bolus ".FALSE." ;;
+  esac
+  # a staged data.cost that sets cost_atl_bolus needs a build that knows the key (cost_bolus=yes)
+  if grep -qiE '^[[:space:]]*cost_atl_bolus[[:space:]]*=' data.cost && ! grep -q '^cost_bolus=yes' "$build_info"; then
+    echo "ERROR: the staged data.cost sets cost_atl_bolus, which $build_dir's build does not know (no cost_bolus=yes"
+    echo "       line in its build_info.txt): the namelist read would fail at start-up. Rebuild with the build script."
+    exit 1
+  fi
   # a staged data.cost that sets cost_atl_quantity needs a build that knows the key (DINO since
   # 2026-10-31, recorded as cost_quantities=): an older build's namelist read fails at start-up
   if grep -qiE '^[[:space:]]*cost_atl_quantity[[:space:]]*=' data.cost && ! grep -q '^cost_quantities=' "$build_info"; then
@@ -414,6 +441,9 @@ if [[ "$RUN_MODE" = tapAdj ]]; then
     quantity_staged=$(sed -n "s/^[[:space:]]*cost_atl_quantity[[:space:]]*=[[:space:]]*'\([a-z]*\)'.*/\1/ip" data.cost | head -1)
     quantity_staged=${quantity_staged:-volume}
     [[ "$quantity_staged" = "$quantity_eff" ]] || { echo "ERROR: the run is named for quantity $quantity_eff but the staged data.cost gives $quantity_staged"; exit 1; }
+    # and the bolus option
+    if grep -qiE '^[[:space:]]*cost_atl_bolus[[:space:]]*=[[:space:]]*\.true\.' data.cost; then bolus_staged=true; else bolus_staged=false; fi
+    [[ "$bolus_staged" = "${bolus_eff:-false}" ]] || { echo "ERROR: the run is named for bolus=${bolus_eff:-false} but the staged data.cost gives $bolus_staged"; exit 1; }
   fi
 fi
 

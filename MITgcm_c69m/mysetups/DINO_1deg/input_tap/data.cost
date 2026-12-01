@@ -55,6 +55,14 @@
 # the upper branch only. IMPACTS_COST_QUANTITY overrides it per run; a heat run's
 # directory carries _heat.
   cost_atl_quantity = 'volume',
+# cost_atl_bolus (2026-12-01): .TRUE. adds the GM bolus (eddy-induced) velocity v*
+# to vVel in what the section integrates, so the cost is the transport by v + v*
+# (asked for at the review of 2026-11-19). v* comes from the tensor the forward
+# model applies (code_tap/cost_accumulate_mean.F); in the reverse sweep GM/Redi is
+# off, so the gradient treats v* as given by the forward sweep. Needs GM/Redi on in
+# the forward model. IMPACTS_COST_BOLUS=1 sets it per run; such a run's directory
+# carries _bolus.
+  cost_atl_bolus = .FALSE.,
 # lastinterval: the averaging window of the cost, in seconds, ending at the end of
 # the run. 2592000 = 30 days, the pkg/cost default, written here explicitly. Keep
 # it a multiple of deltaTClock (1800 s). A run shorter than the window accumulates

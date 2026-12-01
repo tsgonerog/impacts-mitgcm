@@ -12,3 +12,4 @@ the_main_loop.F                model/src/the_main_loop.F                     414
 cost_atlantic_heat.F           pkg/cost/cost_atlantic_heat.F                 e47db446142c82eef7ef756c139c38b1a44cf10c
 cost.h                         pkg/cost/cost.h                               175049c613fe34c3fd75cd1fb7f0546235359050
 cost_readparms.F               pkg/cost/cost_readparms.F                     9eeb0bff0b44a6ff6b9de1c893be0f6d777adee7
+cost_accumulate_mean.F         pkg/cost/cost_accumulate_mean.F               4218aa71b88978c2a46370cc58397dd424a713b6

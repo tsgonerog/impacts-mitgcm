@@ -1,0 +1,8 @@
+# stability_study (2026-12-01): the live data.gmredi with the taper MITgcm provides for a stable adjoint,
+# 'stableGmAdjTap' (slopes rescaled above 0.002, no taper); needs the gmStable build
+# (code_tap/variants/gmStableAdjoint/). See README.md here.
+# GMREDI parameters
+ &GM_PARM01
+  GM_background_K = 571.0
+  GM_taper_scheme = 'stableGmAdjTap'
+ &

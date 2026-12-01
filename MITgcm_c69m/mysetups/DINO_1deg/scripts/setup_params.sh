@@ -49,7 +49,12 @@ COMPILED_NAME_CHECKS=(
     "cost_atl_jsec cost_readparms.f cost_atlantic_heat.f cost_atlantic_heat_b.f"
     "tileTransport cost_atlantic_heat.f cost_atlantic_heat_b.f"
     "cost_atl_quantity cost_readparms.f cost_atlantic_heat.f"
+    "cost_atl_bolus cost_readparms.f cost_accumulate_mean.f cost_accumulate_mean_b.f"
 )
+# The fifth entry (since 2026-12-01): cost_atl_bolus of data.cost adds the GM bolus
+# velocity to vVel in the products the cost integrates (code_tap/cost_accumulate_mean.F,
+# a shadow of the pkg/cost file with one block added). The live data.cost sets the key,
+# so a build without it would reject the namelist; the build body records cost_bolus=yes.
 # The fourth entry (since 2026-10-31): the routine integrates volume or heat as
 # cost_atl_quantity of data.cost says; a build without the key would reject the live
 # data.cost at start-up. The build body records cost_quantities=volume,heat for it.

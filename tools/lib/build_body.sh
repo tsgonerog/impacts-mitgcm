@@ -346,6 +346,12 @@ dirty=$(git -C "$SETUP_DIR" diff --name-only HEAD -- . 2>/dev/null | wc -l)
             # chosen by cost_atl_quantity of the staged data.cost. The submit body honours
             # IMPACTS_COST_QUANTITY, and accepts a data.cost that sets the key, only for a build that
             # records this line: an older build's namelist read would fail on the unknown key.
+            # The bolus option (DINO since 2026-12-01): cost_atl_bolus of data.cost adds the GM bolus velocity
+            # to vVel in the integral. The submit body honours IMPACTS_COST_BOLUS, and accepts a data.cost
+            # that sets the key, only for a build that records this line.
+            if grep -q 'cost_atl_bolus' cost_readparms.f && grep -q 'cost_atl_bolus' cost_accumulate_mean.f; then
+                echo "cost_bolus=yes   # cost_atl_bolus of the staged data.cost: .TRUE. integrates the transport by v + v* (GM bolus velocity); such a run's directory carries _bolus"
+            fi
             if grep -q 'cost_atl_quantity' cost_readparms.f; then
                 echo "cost_quantities=volume,heat   # cost_atl_quantity of the staged data.cost: volume (Sv) or heat (PW); a heat run's directory carries _heat"
             fi

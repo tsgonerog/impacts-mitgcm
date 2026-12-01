@@ -140,3 +140,45 @@ adjoint 31046 wrote (`IMPACTS_PICKUP_RUN_DIR` at that run,
 `IMPACTS_PICKUP_ITER=3241296`). Their variants were removed on 2026-09-12 (git
 history has them), and 31046 and the restarts were deleted later the same day
 (provenance in `logs/deleted_run_records/`).
+
+## Can GM/Redi stay in the reverse sweep? (2026-12-01)
+
+The adjoint of GM/Redi under the production taper (`ldd97`) blows up within days of lead (31155, 31236), so the
+production adjoint keeps GM/Redi in the forward sweep only. MITgcm provides a taper meant for a stable adjoint,
+`stableGmAdjTap` (slopes rescaled above 0.002, no taper), behind the compile flag `GMREDI_WITH_STABLE_ADJOINT`;
+the build `build_tapAdj_gmStable` carries it (`code_tap/variants/gmStableAdjoint/`). These tags test it from the
+reference member's year-330 state, the state of the heat-transport adjoints:
+
+| Tag | Sweeps with GM/Redi | Taper | Slopes in the reverse sweep |
+| --- | --- | --- | --- |
+| `REF_from330yrPk_gmOn` | both | `ldd97` | differentiated (the control: the configuration that blew up in 2026-09) |
+| `REF_from330yrPk_gmOn_frozenSlope` | both | `ldd97` | adjoints zeroed: the tensor of the forward sweep acts in the reverse sweep |
+| `REF_from330yrPk_gmOn_stableTap` | both | `stableGmAdjTap` | adjoints zeroed (MITgcm's stable adjoint as designed) |
+| `REF_from330yrPk_gmOn_stableTap_fullSlope` | both | `stableGmAdjTap` | differentiated |
+| `REF_from330yrPk_gmOn_adStableTap` | both | `ldd97` forward, `stableGmAdjTap` in the reverse sweep only (`stableTaperInAd`) | differentiated |
+| `REF_from330yrPk_gmFwd_stableTap` | forward only | `stableGmAdjTap` | GM/Redi is not in the reverse sweep |
+
+All run in the `gmStable` build. Under `GMREDI_WITH_STABLE_ADJOINT` the model also zeroes the adjoints of the density
+gradients that the slopes are computed from (`ZERO_ADJ_LOC` in `do_oceanic_phys.F`: "cuts adjoint dependency from
+slope to state"); the build's `zero_adj_tap.F` supplies that routine's Tapenade adjoint and reads the optional
+`data.gmstable` each `gmOn` tag carries (`zeroSlopeAdjoint`), so that zeroing and taper can be tested separately.
+
+The `gmOn` tags carry a `data.autodiff` with `useGMRediInAdMode = .TRUE.` and are submitted with
+`IMPACTS_ALLOW_EXACT_ADJOINT=1`; the `stableTap` tags carry a `data.gmredi` with the taper. The taper is one
+setting for both sweeps, so a `stableTap` run's forward model is not the model the legs were spun up with.
+
+**Results (2026-12-01; heat cost at 43 N, no bolus term unless said).**
+
+| Tag | 30 days | 1 year | Forward model |
+| --- | --- | --- | --- |
+| `gmOn` | blows up at 20–25 d of lead (32388) | – | production |
+| `gmOn_frozenSlope` | stable (32389; 9–10 % from the production adjoint) | stable (32395) | production (`fc` identical) |
+| `gmOn_stableTap` | stable (32390) | – | changed |
+| `gmOn_stableTap_fullSlope` | stable (32391; with the bolus cost 32394) | stable (32396; with the bolus cost 32397) | changed: `fc` 0.0201 against 0.0224 PW after a year |
+| `gmOn_adStableTap` | stable (32398; with the bolus cost 32399), within 2 % of finite differences for the cost with the bolus term | **blows up at 90–115 d of lead** from surface cells on the northern wall (32420, 32421, cancelled once seen) | production (`fc` identical) |
+
+Finite differences at 30 days: jobs 32400–32419 (`fd_checks/REFp10`, `REFm10` and `thetaPatchFD` from year 330 with
+`IMPACTS_COST_BOLUS` 0 and 1). The numbers, the job map and the outputs of the comparison scripts are under
+`analysis/gm_in_adjoint/reverse_sweep_test_20261201/` on scratch; `CLAUDE.md` has the summary and the decision (a
+cost differentiated through the bolus term is not pursued).
+

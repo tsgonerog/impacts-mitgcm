@@ -1,0 +1,4 @@
+ &GMSTABLE_NML
+ zeroSlopeAdjoint = .FALSE.,
+ stableTaperInAd = .TRUE.,
+ /

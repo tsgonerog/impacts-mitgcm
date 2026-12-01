@@ -120,6 +120,7 @@ which a change of starting point must follow by hand.
 | `build_tapAdj_adjVisc.sh` | `build_tapAdj_adjVisc/` | `mitgcmuv_tap_adj` (adjoint-mode viscosity boost, every call checkpointed — the list is not equivalent under the boost; see "Profiling and checkpoint tuning") |
 | `build_tapAdj_profile.sh` | `build_tapAdj_profile/` | `mitgcmuv_tap_adj` (diagnostic: ckpAll + Tapenade checkpointing profiler) |
 | `build_tapAdj_hooksInTree.sh` | `build_tapAdj_hooksInTree/` | `mitgcmuv_tap_adj` (validation of the **in-tree** form of the hooks: built against a git copy of checkpoint69m outside this repository, `~/MITgcm_c69m_tapenade_hooks/MITgcm`, in which the files of `mods_tapenade_hooks/` are applied to the tree, with the shared directory left out; run 31107 bitwise identical to the default's 31101 on 2026-09-05 — see "The same mechanism from inside the tree" below) |
+| `build_tapAdj_gmStable.sh` | `build_tapAdj_gmStable/` | `mitgcmuv_tap_adj` (a **test** build, 2026-12-01: `ckpAll` plus `code_tap/variants/gmStableAdjoint/`, MITgcm's stable-adjoint GM/Redi taper and the Tapenade adjoint of `ZERO_ADJ_LOC`; its README says why) |
 
 `build_tapAdj_approxAdv.sh` / `submit_tapAdj_approxAdv.sh`, the default from
 2026-09-10 to 2026-09-12, were the `ckpAll` pair plus
@@ -315,6 +316,7 @@ Commands are in **Quick start** above; this section covers what the scripts do.
 | `submit_tapAdj_adjVisc.sh` | `build_tapAdj_adjVisc/` |
 | `submit_tapAdj_profile.sh` | `build_tapAdj_profile/` (30-day default; writes `tapenade_profile.NNNN.txt`) |
 | `submit_tapAdj_hooksInTree.sh` | `build_tapAdj_hooksInTree/` |
+| `submit_tapAdj_gmStable.sh` | `build_tapAdj_gmStable/` (the test of GM/Redi in the reverse sweep: `input_tap/variants/stability_study/REF_from330yrPk_*`, most with `IMPACTS_ALLOW_EXACT_ADJOINT=1`) |
 
 **The run directory is named from the build, not from the submit script.**
 The shared submit body (`tools/lib/submit_body.sh`, which every submit
@@ -1131,7 +1133,20 @@ only where the net volume transport across the row vanishes, as across a
 closed basin row up to the surface freshwater flux. `IMPACTS_COST_QUANTITY`
 overrides the key per run, a heat run's directory ends in `_heat`, the
 build record carries `cost_quantities=volume,heat`, and the submit body
-refuses the key, or the override, on a build without that line. A build from
+refuses the key, or the override, on a build without that line.
+
+**Since 2026-12-01 the GM bolus velocity can be added to the velocity the
+section integrates: `cost_atl_bolus = .TRUE.`** (off by default;
+`IMPACTS_COST_BOLUS=1` per run; the run directory then ends in `_bolus`; the
+build record carries `cost_bolus=yes`). The cost is then the transport by
+v + v*, heat or volume. `code_tap/cost_accumulate_mean.F`, a shadow of the
+`pkg/cost` file with one block added, forms v* each step from the tensor
+the forward model applies (psi* is half of `Kwy` here, averaged to the
+southern face; v* its vertical difference). In the production adjoint
+GM/Redi is out of the reverse sweep, so the gradient treats v* as given by
+the forward sweep: the cost changes (at 43 N from 0.014 to 0.034 PW in the
+test month) and the sensitivities hardly do. `CLAUDE.md` has the
+validation runs and the test of GM/Redi in the reverse sweep. A build from
 the routine
 records `cost_units=Sv` in `build_info.txt`, and the submit body refuses a
 build whose record does not match the source's form (31739, submitted on the

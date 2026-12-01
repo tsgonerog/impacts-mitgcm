@@ -88,6 +88,13 @@ C                           'heat', the heat transport in PW
       common /cost_atl_c/
      &                cost_atl_quantity
       CHARACTER*(8) cost_atl_quantity
+C     cost_atl_bolus     :: add the GM bolus (eddy-induced) velocity to
+C                           vVel in what the section integrates
+C                           (2026-12-01): the transport by v + v*.
+C                           cost_accumulate_mean.F says how v* is formed
+      common /cost_atl_l/
+     &                cost_atl_bolus
+      LOGICAL cost_atl_bolus
 
 #ifdef ALLOW_COST_STATE_FINAL
       common /cost_state_final_r/
