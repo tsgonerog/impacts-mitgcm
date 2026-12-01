@@ -450,8 +450,10 @@ def _maps_grid(names, panels, fname, title, units):
             ax.grid(False)
     cb = fig.colorbar(pm, ax=axs, shrink=0.5, pad=0.015, ticks=[-1, 0, 1])
     cb.set_label('fraction of the amplitude printed in each map (%s)' % units, fontsize=8)
-    fig.suptitle(title, fontsize=10, y=0.995)
-    save(fig, fname)
+    fig.suptitle(title, fontsize=10, y=0.88 + 0.45 / (3.1 * nr))   # just above the top row, whatever the number of rows
+    fig.savefig(FIGS / (fname + '.png'), bbox_inches='tight')
+    plt.close(fig)
+    print('wrote', FIGS / (fname + '.png'))
 
 
 def _maps_split(panels, fname, what, units):
