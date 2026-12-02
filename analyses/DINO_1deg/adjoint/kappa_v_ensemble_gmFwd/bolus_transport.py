@@ -367,6 +367,135 @@ def fig_cost_rows(wname='last_month'):
     print('wrote', FIGS / 'cost_vs_kappa_rows.png')
 
 
+def fig_heat_depth(run='REF'):
+    """The heat transport in depth space, for the adjoints' window (years 330-335), with the bolus part: the figure
+    of the 19 November deck (heat_depth.png, then from the spin-up's years 190-200 and the mean flow only) redrawn.
+
+    Top: the heat carried north across each latitude over the full column, by the mean flow (the present cost) and
+    with the bolus velocity added; the thirteen cost rows marked. Bottom: at each latitude and depth, the heat carried
+    north ABOVE that depth, accumulated from the surface, by the mean flow (left) and by the bolus velocity (right, on
+    a scale ten times finer). Temperature is measured from the row's mean there, so the partial sums do not depend on
+    where zero is put on the temperature scale; the full-column value is unchanged, because neither velocity carries
+    a net volume across a row."""
+    import matplotlib.colors as mcolors
+    g = c.grid()
+    d = diag_run(run)
+    m, n = means(d, None)
+    area = g['DXG'][None] * g['DRF'][:, None, None] * g['hFacS']
+    th = m['THETA']
+    thf = np.zeros_like(th)
+    thf[:, 1:, :] = 0.5 * (th[:, :-1, :] + th[:, 1:, :])
+    P = psi_bolus_face(m['GM_Kwy'], g)
+    tb = (P[1:] - P[:-1]) * g['DXG'][None]
+    he = PW * (m['VVELTH'] * area).sum(axis=2)                 # (k, j), theta in deg C
+    hb = PW * (thf * tb).sum(axis=2)
+    ve = (m['VVEL'] * area).sum(axis=2)
+    vb = tb.sum(axis=2)
+    asum = area.sum(axis=(0, 2))
+    tbar = np.where(asum > 0, (thf * area).sum(axis=(0, 2)) / np.where(asum > 0, asum, 1), 0.0)
+    ce = np.cumsum(he - PW * tbar[None] * ve, axis=0)          # above the bottom of level k, theta from the row mean
+    cb = np.cumsum(hb - PW * tbar[None] * vb, axis=0)
+    lat = g['lat']
+    latf = np.r_[lat[0], 0.5 * (lat[:-1] + lat[1:])]
+    zf = g['RF'][1:]
+    depth_j = g['Depth'].max(axis=1)
+    floor = zf[:, None] >= -depth_j[None, :] - 1.0
+    wet = asum > 0
+    tot_e, tot_b = he.sum(axis=0), hb.sum(axis=0)
+
+    fig = plt.figure(figsize=(11.2, 5.0))
+    gs = fig.add_gridspec(2, 5, height_ratios=[1.0, 1.9], width_ratios=[1.0, 0.03, 0.17, 1.0, 0.03], hspace=0.26, wspace=0.06)
+    ax0 = fig.add_subplot(gs[0, :4])
+    ax0.axhline(0.0, color=c.AXIS_C, lw=0.8)
+    ax0.plot(np.where(wet, latf, np.nan), np.where(wet, tot_e, np.nan), color=c.INK, lw=1.7, label='mean flow: the present cost')
+    ax0.plot(np.where(wet, latf, np.nan), np.where(wet, tot_e + tot_b, np.nan), color=c.SERIES[1], lw=1.4, ls=(0, (4, 2)),
+             label='with the bolus velocity added')
+    for sec, j in rows():
+        ax0.plot([latf[j]], [tot_e[j]], 'o', color=c.SERIES[0], ms=4.5, mec='white', mew=0.8, zorder=5)
+    for sec, dx, dy, ha in (('10 S', -8, 0, 'right'), ('10 N', 8, 4, 'left'), ('43 N', 0, 8, 'center'), ('30 S', 0, 8, 'center')):
+        j = dict(rows())[sec]
+        ax0.annotate(('%s  %+.2f' % (sec, tot_e[j])).replace('-', '\u2212'), (latf[j], tot_e[j]), xytext=(dx, dy),
+                     textcoords='offset points', ha=ha, va='bottom' if dy > 0 else 'center', fontsize=8, color=c.INK2)
+    ax0.set_ylabel('PW')
+    ax0.set_ylim(-0.7, 0.95)
+    ax0.set_xlim(latf[wet].min() - 1, latf[wet].max() + 1)
+    ax0.set_title('surface to sea floor: the heat carried north across each latitude (dots: the thirteen cost rows)',
+                  fontsize=9.5, loc='left')
+    ax0.legend(fontsize=8, loc='upper left', frameon=False)
+    cmap = plt.get_cmap('RdBu_r').copy()
+    cmap.set_bad('0.88')
+    base = np.array([-0.8, -0.4, -0.2, -0.1, -0.05, -0.02, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8])
+    for col, (C, lev, title) in enumerate(((ce, base, 'heat carried north above each depth: mean flow'),
+                                           (cb, base / 10.0, 'the same, by the bolus velocity (scale ten times finer)'))):
+        ax = fig.add_subplot(gs[1, 3 * col])
+        cax = fig.add_subplot(gs[1, 3 * col + 1])
+        H = np.where(floor, C, np.nan)
+        norm = mcolors.BoundaryNorm(lev, cmap.N, extend='both')
+        cf = ax.contourf(latf, zf, np.ma.masked_invalid(H), levels=lev, cmap=cmap, norm=norm, extend='both')
+        ax.contour(latf, zf, np.ma.masked_invalid(H), levels=lev, colors='k', linewidths=0.3, alpha=0.45)
+        ax.set_facecolor('0.88')
+        for sec, j in rows():
+            ax.plot([latf[j], latf[j]], [0, -depth_j[j]], color=c.SERIES[0], lw=0.8, alpha=0.7)
+        ax.set_ylim(-depth_j.max(), 0)
+        ax.set_xlim(latf[wet].min() - 1, latf[wet].max() + 1)
+        ax.set_xlabel('latitude')
+        if col == 0:
+            ax.set_ylabel('depth [m]')
+        else:
+            ax.tick_params(labelleft=False)
+        ax.set_title(title, fontsize=9.5, loc='left')
+        ax.grid(False)
+        cbar = fig.colorbar(cf, cax=cax, ticks=lev)
+        cbar.ax.set_yticklabels([('%g' % v).replace('-', '\u2212') for v in lev], fontsize=7)
+        cbar.set_label('PW', fontsize=8)
+    fig.savefig(FIGS / ('heat_depth_bolus_%s.png' % run), dpi=200, bbox_inches='tight')
+    plt.close(fig)
+    j43 = dict(rows())['43 N']
+    k10 = 0
+    k848 = int(np.argmin(np.abs(zf + 848.4)))
+    print('wrote', FIGS / ('heat_depth_bolus_%s.png' % run))
+    print('  43 N, years 330-335: mean flow %.4f PW at the floor, %.4f above 848 m, %.4f in the top level; bolus %.4f PW at the floor, '
+          '%.4f above 848 m' % (tot_e[j43], ce[k848, j43], ce[k10, j43], tot_b[j43], cb[k848, j43]))
+    np.savez_compressed(STATS / ('heat_depth_%s.npz' % run), cum_eulerian=ce, cum_bolus=cb, total_eulerian=tot_e, total_bolus=tot_b,
+                        lat_face=latf, z_interface=zf, theta_row_mean=tbar)
+
+
+def fig_bolus_what(run='REF'):
+    """Where the bolus velocity comes from: the zonal-mean temperature surfaces of the run, and the bolus overturning
+    that follows where they tilt."""
+    import cmocean
+    g = c.grid()
+    d = diag_run(run)
+    m, n = means(d, None)
+    z = np.load(STATS / ('fields_%s_5yr.npz' % run))
+    wetc = g['hFacC'] > 0
+    tz = np.where(wetc.any(axis=2), np.where(wetc, m['THETA'], 0).sum(axis=2) / np.maximum(wetc.sum(axis=2), 1), np.nan)   # (k, j)
+    lat, rc = g['lat'], g['RC']
+    fig, ax = plt.subplots(figsize=(8.6, 3.9))
+    lev = np.arange(-3, 3.01, 0.5)
+    cf = ax.contourf(z['lat_face'], z['RF'][1:], z['psi_bolus'], levels=lev, cmap=cmocean.cm.balance, extend='both')
+    cs = ax.contour(lat, rc, tz, levels=[1, 2, 3, 4, 6, 8, 10, 13, 16, 20, 24], colors=c.INK, linewidths=0.8)
+    ax.clabel(cs, fmt='%g', fontsize=7, inline_spacing=2)
+    ax.set_ylim(-3200, 0)
+    ax.set_xlim(-68, 68)
+    ax.set_xlabel('latitude')
+    ax.set_ylabel('depth [m]')
+    ax.grid(False)
+    box = dict(fc=c.SURFACE, ec='none', alpha=0.9, pad=2)
+    ax.annotate('south near the surface,\nnorth below', (-49, -1300), xytext=(-27, -2600), fontsize=8.5, color=c.INK,
+                ha='center', bbox=box, arrowprops=dict(arrowstyle='-', color=c.INK2, lw=0.7))
+    ax.annotate('north near the surface,\nsouth below', (44, -420), xytext=(24, -2250), fontsize=8.5, color=c.INK, ha='center',
+                bbox=box, arrowprops=dict(arrowstyle='-', color=c.INK2, lw=0.7))
+    cb = fig.colorbar(cf, ax=ax, pad=0.015, ticks=[-3, -2, -1, 0, 1, 2, 3])
+    cb.set_label('bolus overturning [Sv]', fontsize=8.5)
+    ax.set_title('black lines: temperature surfaces (deg C, zonal mean); colour: the circulation the bolus velocity adds',
+                 fontsize=9, loc='left')
+    fig.tight_layout()
+    fig.savefig(FIGS / ('bolus_and_isotherms_%s.png' % run), dpi=200)
+    plt.close(fig)
+    print('wrote', FIGS / ('bolus_and_isotherms_%s.png' % run))
+
+
 def figures(**_):
     c.setup_style()
     FIGS.mkdir(parents=True, exist_ok=True)
@@ -377,6 +506,9 @@ def figures(**_):
         fig_heat()
     fig_members()
     fig_cost_rows()
+    if (STATS / 'fields_REF_5yr.npz').exists():
+        fig_heat_depth()
+        fig_bolus_what()
 
 
 if __name__ == '__main__':
