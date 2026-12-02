@@ -751,6 +751,38 @@ def sections_fd_checks():
 
 
 @figure
+def sections_kappa_maps():
+    """The sensitivity to kappa_v at every row, side by side: dJ/dkappa_v over the five-year window, summed over the
+    column, the reference adjoint of each row; each map on its own scale (printed), the cost row drawn in black."""
+    names = sections_ref()
+    g = c.grid()
+    m = c.mask('adxx_diffkr')
+    fig, axs = plt.subplots(1, len(names), figsize=(1.02 * len(names) + 0.9, 4.3), squeeze=False, sharey=True)
+    fig.subplots_adjust(left=0.045, right=0.93, top=0.86, bottom=0.07, wspace=0.08)
+    for ax, n in zip(axs[0], names):
+        f = colsum(load(n, 'cache/adxx_REF.npz')['adxx_diffkr'], m)
+        vm = c.robust_sym(f, 99.5)
+        pm = ax.pcolormesh(g['XC'], g['YC'], np.ma.masked_invalid(f) / vm, cmap=c.diverging_cmap(), vmin=-1, vmax=1,
+                           shading='auto', rasterized=True)
+        jj = c.COST_SECTION[n]['jsec']
+        ax.plot(g['XC'][jj], g['YC'][jj], color=c.INK, lw=1.0)
+        ax.set_title(short(n), fontsize=9.5, weight='bold')
+        ax.text(0.5, 0.012, '±%.0e' % vm, transform=ax.transAxes, ha='center', va='bottom', fontsize=6.5, color=c.INK2,
+                bbox=dict(fc=c.SURFACE, ec='none', alpha=0.8, pad=0.8))
+        ax.set_xticks([])
+        ax.set_yticks([-60, -30, 0, 30, 60])
+        ax.tick_params(labelsize=7.5)
+        ax.grid(False)
+    axs[0, 0].set_ylabel('latitude', fontsize=8.5)
+    cb = fig.colorbar(pm, ax=axs[0], fraction=0.012, pad=0.01, ticks=[-1, 0, 1])
+    cb.set_label('fraction of the amplitude printed in each map', fontsize=7.5)
+    cb.ax.tick_params(labelsize=7)
+    fig.savefig(FIGS / 'sections_kappa_maps.png', dpi=200)
+    plt.close(fig)
+    print('wrote', FIGS / 'sections_kappa_maps.png')
+
+
+@figure
 def sections_fd_by_row():
     """The finite-difference checks read along the section axis: adjoint / finite difference at every row, south to
     north, one line per perturbation. Hollow markers: the finite difference is below twice the cost's monthly noise."""
@@ -877,19 +909,23 @@ def film(stride=12, deck=None, **_):
                                                         'fixed, 99.5th pct = %.3e' % vmax, 'dJ/K m']) + '\n')
 
 
-def film_rows(stride=12, deck=None, rows=('30 S', '10 S', '10 N', '43 N'), stem='rows_theta', **_):
-    """The column sum of the temperature sensitivity of a few rows' reference adjoints side by side, backwards in
-    time; each panel on its own fixed scale (its 99.5th percentile over the film, printed under it), because the
-    rows' amplitudes differ by an order of magnitude."""
+def film_rows(stride=12, deck=None, rows=('30 S', '10 S', '10 N', '43 N'), stem='rows_theta', var='ADJtheta', **_):
+    """The column sum of one sensitivity (temperature, or kappa_v with var='ADJdiffkr') of a few rows' reference
+    adjoints side by side, backwards in time; each panel on its own fixed scale (its 99.5th percentile over the film,
+    printed under it), because the rows' amplitudes differ by an order of magnitude. The kappa_v dump is a running
+    total (kappa_v does not change in time, so its sensitivity accumulates over the backward sweep): that film shows
+    the gradient building up."""
     ensure()
     names = [n for n in c.SECTION_ORDER if short(n) in rows and ref_ready(n)]
     g = c.grid()
-    m = c.mask('ADJtheta')
+    m = c.mask(var)
+    what = {'ADJtheta': 'sensitivity of the heat transport across one row to temperature, summed over the column',
+            'ADJdiffkr': 'sensitivity of the heat transport across one row to $\\kappa_v$, summed over the column, adding up backwards in time'}[var]
     its = c.ITERS[::stride][::-1]
     cols, vm = {}, {}
     for n in names:
         d = c.run_dir(jobs(n)[0]['REF'])
-        cols[n] = np.array([colsum(c.read_mds(c.dump_base(d, 'ADJtheta', it), np.float32).astype(np.float64), m) for it in its])
+        cols[n] = np.array([colsum(c.read_mds(c.dump_base(d, var, it), np.float32).astype(np.float64), m) for it in its])
         vm[n] = c.robust_sym(cols[n], 99.5)
     mf.c.ANIMS = ANIMS
     fl = mf.Film(stem, [deck] if deck else [])
@@ -909,8 +945,7 @@ def film_rows(stride=12, deck=None, rows=('30 S', '10 S', '10 N', '43 N'), stem=
             ax.set_yticks([-60, -30, 0, 30, 60])
             ax.tick_params(labelsize=7.5)
             ax.grid(False)
-        fig.suptitle('sensitivity of the heat transport across one row to temperature, summed over the column\n'
-                     '%4.2f yr before the end of the cost window' % L, fontsize=10.5, y=0.985)
+        fig.suptitle(what + '\n%4.2f yr before the end of the cost window' % L, fontsize=10.5, y=0.985)
         cb = fig.colorbar(pm, ax=axs[0], shrink=0.8, pad=0.015, ticks=[-1, 0, 1])
         cb.set_label('fraction of the amplitude printed in each panel', fontsize=8)
         cb.ax.tick_params(labelsize=7.5)
@@ -918,11 +953,15 @@ def film_rows(stride=12, deck=None, rows=('30 S', '10 S', '10 N', '43 N'), stem=
     fl.close()
 
 
-STEPS = {'table': table, 'corr': corr, 'figures': figures, 'film': film, 'film_rows': film_rows}
+def film_rows_kappa(stride=12, deck=None, **_):
+    film_rows(stride=stride, deck=deck, stem='rows_kappa', var='ADJdiffkr')
+
+
+STEPS = {'table': table, 'corr': corr, 'figures': figures, 'film': film, 'film_rows': film_rows, 'film_rows_kappa': film_rows_kappa}
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('steps', nargs='+', help="table | corr | figures [names] | film | film_rows | all")
+    ap.add_argument('steps', nargs='+', help="table | corr | figures [names] | film | film_rows | film_rows_kappa | all")
     ap.add_argument('--deck', default=None, help='copy the film into this directory (the deck\'s figures/)')
     ap.add_argument('--stride', type=int, default=12, help='dumps between film frames (a dump is 5 d)')
     a = ap.parse_args()
